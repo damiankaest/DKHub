@@ -7,6 +7,7 @@
 .window-tools .icon-button,.window-bar > .icon-button,.viewer-toolbar > .icon-button {width:32px; min-height:32px}
 .window-tools {margin-left:auto}
 .compact-button small {font-variant-numeric:tabular-nums; color:var(--muted)}
+.site-hint {flex:none; padding:6px 12px; background:var(--soft); border-bottom:1px solid var(--line); font-size:.82rem}
 .url-bar {flex-wrap:wrap; padding:6px 10px; background:var(--soft); border-bottom:1px solid var(--line); font-size:.79rem}
 .url-bar label {flex:1 1 170px; font-size:.75rem}
 .url-bar input {min-height:32px!important}

@@ -232,6 +232,31 @@ test('a pasted compose file fills the install form on a phone', async ({ page })
   expect(sent.env[1]).toEqual({key:'SITE_NAME', value:'Zuhause'});
 });
 
+test('a service shows its log, and the app view warns when sign-ins cannot work', async ({ page }) => {
+  const id = 'f'.repeat(32);
+  let loads = 0;
+  await page.route('**/api/auth', route => route.fulfill({ json: { password_required: false } }));
+  await page.route('**/api/apps', route => route.fulfill({ json: [{id:'director-' + id, route:'lift', name:'LiftTrace', description:'', category:'Dienste', icon:'globe', color:'sage', url:'http://192.168.99.9:25000', mode:'embed', label:'Docker'}] }));
+  await page.route('http://192.168.99.9:25000/**', route => route.fulfill({ contentType:'text/html', body:'<h1>App</h1>' }));
+  await page.route('**/api/director/list', route => route.fulfill({ json: [{id:'dkhub-' + id, name:'LiftTrace', image:'lifttrace:latest', state:'running', host_ip:'192.168.99.9', host_port:25000}] }));
+  await page.route('**/api/director/services/*/health?*', route => route.fulfill({ json: {status:'reachable', http_status:200} }));
+  await page.route('**/api/director/services/*/logs', route => { loads++; return route.fulfill({ json: {lines:['2026-11-26T13:00:00.1Z POST /login → 200', '2026-11-26T13:00:01.1Z [WARN] GET /me → 401']} }); });
+  await page.goto('/');
+  await page.getByRole('button', {name:'Dienste', exact:true}).click();
+  const card = page.getByRole('article', {name:'LiftTrace'});
+  await expect(card).toBeVisible();
+  expect(loads).toBe(0);
+  await card.getByText('Protokoll', {exact:true}).click();
+  const log = card.getByLabel('Protokoll von LiftTrace');
+  await expect(log).toContainText('POST /login → 200');
+  await card.getByLabel('Nur Warnungen und Fehler').check();
+  await expect(log).not.toContainText('POST /login');
+  await expect(log).toContainText('GET /me → 401');
+  await card.getByRole('button', {name:'Öffnen'}).click();
+  await expect(page.getByRole('note')).toContainText('Anmelden klappt hier wahrscheinlich nicht');
+  await expect(page.getByRole('link', {name:'DKHub über die Netzwerkadresse öffnen'})).toHaveAttribute('href', 'http://192.168.99.9:4173/lift');
+});
+
 test('chat searches the catalog and opens an embedded app', async ({ page }) => {
   const apps = [{id:'demo', route:'demo-app', name:'Wetter', description:'Lokale Wetterkarte', category:'Zuhause', icon:'spark', color:'sage', url:'/demo.html', mode:'embed', label:'Beispiel'}];
   await page.route('**/api/apps', route => route.fulfill({json: apps}));

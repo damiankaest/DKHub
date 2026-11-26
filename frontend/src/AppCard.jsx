@@ -21,6 +21,18 @@ function CardOptions({name, onEdit, onRemove}) {
   </div>;
 }
 
+const LOCAL = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+// Only for the clear case: the Hub opened as localhost, a home service embedded by its IP address.
+export function crossSiteAddress(appUrl, page = window.location) {
+  if (!LOCAL.has(page.hostname)) return null;
+  try {
+    const target = new URL(appUrl, page.href);
+    if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(target.hostname) || LOCAL.has(target.hostname)) return null;
+    return `http://${target.hostname}${page.port ? ':' + page.port : ''}${page.pathname}`;
+  } catch { return null; }
+}
+
 export function AppCard({ app, theme, onOpen, favorite, onFavorite, active, hidden, onClose, onFocus, onRemove, onEdit, soloControls }) {
   const [showUrl,setShowUrl] = useState(false);
   const [copyMessage,setCopyMessage] = useState('');
@@ -31,6 +43,7 @@ export function AppCard({ app, theme, onOpen, favorite, onFavorite, active, hidd
   const label = embed?'Im Hub':'Neuer Tab';
   const art = !active && ((!app.image && !embed) || (app.image && imageError===app.image));
   const frame = embed && (!app.image || active);
+  const hubByAddress = active && embed ? crossSiteAddress(app.url) : null;
   const initials = app.name.replace(/^DK(?=\p{Lu})/u,'').split(/\s+/).slice(0,2).map(word=>[...word][0]).join('').toLocaleUpperCase('de');
   const launch = {className:'card-launch','data-tv-card':true,'data-app-id':app.id,
     'aria-label':app.name+(embed?' öffnen':' öffnen (neuer Tab)'),onClick:onOpen};
@@ -46,6 +59,7 @@ export function AppCard({ app, theme, onOpen, favorite, onFavorite, active, hidd
     </div></div>}
     {active && showUrl && <div className="url-bar"><label>Konfigurierte Adresse<input ref={address} readOnly value={app.url} aria-label={app.name+' Adresse'}/></label>
       <button className="button secondary" onClick={copyUrl}>Kopieren</button><button className="button quiet" onClick={onEdit}>Bearbeiten</button>{copyMessage && <span role="status">{copyMessage}</span>}</div>}
+    {hubByAddress && <p className="site-hint" role="note">Anmelden klappt hier wahrscheinlich nicht: Du nutzt DKHub über „localhost“, die App läuft unter einer anderen Adresse. <a href={hubByAddress}>DKHub über die Netzwerkadresse öffnen</a></p>}
     <div className="card-preview">
       {app.image && !active && imageError!==app.image && <img className="card-image" src={app.image} alt="" loading="lazy" onError={()=>setImageError(app.image)}/>}
       {art && <><ThemeArt motif={theme.motif} motion={theme.motion}/><span className="card-monogram" aria-hidden="true">{initials}</span></>}

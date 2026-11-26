@@ -422,6 +422,28 @@ def service_health(service_id: str, wait: int = Query(0, ge=0, le=30), x_directo
 app.include_router(backup_router(check_token, inspect_service))
 
 
+ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+# Best effort only: apps may print secrets in any form.
+SENSITIVE = re.compile(r"""((?:password|passwd|secret|token|authorization|api[_-]?key|cookie)["']?\s*[=:]\s*["']?(?:bearer\s+)?)[^\s"',;&}]+""", re.I)
+
+
+@app.get('/services/{service_id}/logs')
+def service_logs(service_id: str, lines: int = Query(300, ge=1, le=1000), x_director_token: str = Header(default="")):
+    check_token(x_director_token)
+    inspect_service(service_id)  # Only containers managed by DKHub.
+    try:
+        # Apps write to both streams; keep their order.
+        result = subprocess.run(["docker", "logs", "--timestamps", "--tail", str(lines), service_id],
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+                                errors="replace", timeout=20, check=False)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise HTTPException(503, "Docker antwortet nicht. Läuft Docker Desktop?") from exc
+    if result.returncode != 0:
+        raise HTTPException(502, "Das Protokoll konnte nicht gelesen werden.")
+    text = SENSITIVE.sub(r"\1***", ANSI.sub("", result.stdout[-200_000:]))
+    return {"lines": [line[:2000] for line in text.splitlines()]}
+
+
 @app.post('/services/{service_id}/{action}')
 def change_state(service_id: str, action: str, x_director_token: str = Header(default="")):
     check_token(x_director_token)

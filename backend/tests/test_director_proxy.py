@@ -102,3 +102,15 @@ def test_director_install_requires_explicit_host_before_docker(tmp_path, monkeyp
     monkeypatch.delenv('DKDIRECTOR_BIND_IP', raising=False)
     monkeypatch.setattr(main, 'director_request', lambda *args: pytest.fail('must not contact director'))
     assert client.post('/api/director/install', json={'name':'Test', 'image':'nginx:latest', 'port':80}, headers=HEADERS).status_code == 503
+
+
+def test_logs_require_admin_and_a_service_id(monkeypatch):
+    monkeypatch.setenv('DKHUB_ADMIN_PASSWORD', 'secret')
+    calls = []
+    monkeypatch.setattr(main, 'director_request', lambda path, *args: calls.append(path) or {'lines': ['x']})
+    service_id = 'dkhub-' + 'e' * 32
+    assert client.post(f'/api/director/services/{service_id}/logs').status_code == 403
+    assert client.post('/api/director/services/other/logs', headers=HEADERS).status_code == 404
+    assert client.post(f'/api/director/services/{service_id}/logs', headers=HEADERS).json() == {'lines': ['x']}
+    assert calls == [f'/services/{service_id}/logs']
+

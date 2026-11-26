@@ -18,9 +18,23 @@ LIFTTRACE = {
     ],
 }
 
+
+def traceapp(title: str, database: str, data: str) -> dict:
+    """The TraceApps share one layout: SQLite and uploads, a session secret and an HTTP opt-in."""
+    return {**LIFTTRACE, "title": title,
+            "note": f"Vorlage nach der {title}-Anleitung. Beim ersten Öffnen richtest du dein Konto in der App ein.",
+            "volumes": [{"key": "db", "target": "/data/db", "label": f"Datenbank ({data})"}, LIFTTRACE["volumes"][1]],
+            "env": [{**LIFTTRACE["env"][0], "value": f"/data/db/{database}"}, *LIFTTRACE["env"][1:]]}
+
+
+# https://github.com/TraceApps/nutritrace (docker-compose.yml, .env.example, DEPLOY.md), read 2026-11-26
+NUTRITRACE = traceapp("NutriTrace", "nutritrace.db", "Ernährung und Konten")
+
 RECIPES = {
     "traceapps/lifttrace": LIFTTRACE,
     "ghcr.io/traceapps/lifttrace": LIFTTRACE,
+    "traceapps/nutritrace": NUTRITRACE,
+    "ghcr.io/traceapps/nutritrace": NUTRITRACE,
 }
 
 

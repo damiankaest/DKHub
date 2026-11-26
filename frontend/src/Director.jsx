@@ -6,6 +6,7 @@ import { Icon } from './Icon';
 import { BackupPanel } from './director/BackupPanel';
 import { ForgePanel } from './forge/ForgePanel';
 import { InstallPanel } from './director/InstallPanel';
+import { LogPanel } from './director/LogPanel';
 import { Notice } from './director/Notice';
 import { ServiceCard } from './director/ServiceCard';
 import { isActive, tileId } from './director/serviceStatus';
@@ -137,6 +138,7 @@ export function Director({ apps, favorites, onFavorite, onConfigure, onOpen, onC
           onOpen={onOpen} onFavorite={onFavorite} onConfigure={onConfigure} onPublish={publish} onRemove={remove} onCheck={item => check(item.id)} onToggle={toggle}>
           <BackupPanel service={service} locked={locked} disabled={busy}
             request={(path, body) => call(path, password, body)} onBusyChange={setBackupWorking} />
+          <LogPanel service={service} locked={locked} load={id => call(`/api/director/services/${id}/logs`, password)} />
         </ServiceCard>;
       })}</div>
     </div>

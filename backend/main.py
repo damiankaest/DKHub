@@ -463,6 +463,14 @@ def director_restore(service_id: str, backup_id: str, payload: DirectorRestoreRe
     return director_request(director_backup_path(service_id, backup_id) + "/restore", "POST", payload.model_dump())
 
 
+@app.post("/api/director/services/{service_id}/logs")
+def director_logs(service_id: str, request: Request, admin_password: str = Header(default="", alias="X-DKHub-Admin")):
+    authorize(request, admin_password)
+    if not re.fullmatch(r"dkhub-[a-f0-9]{32}", service_id):
+        raise HTTPException(404, "Service not found")
+    return director_request(f"/services/{service_id}/logs")
+
+
 @app.post("/api/director/services/{service_id}/{action}")
 def director_action(service_id: str, action: str, request: Request, admin_password: str = Header(default="", alias="X-DKHub-Admin")):
     authorize(request, admin_password)

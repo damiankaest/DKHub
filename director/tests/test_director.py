@@ -451,5 +451,36 @@ def test_image_requirements_combine_metadata_and_checked_templates(monkeypatch):
     assert info['ports'] == [3002] and info['volumes'] == ['/var/lib/app'] and info['env'] == ['TOKEN']
     assert [v['target'] for v in info['recipe']['volumes']] == ['/data/db', '/data/uploads']
     assert 'default-value' not in json.dumps(info)
+    nutri = client.post('/image', headers=TOKEN, json={'image': 'ghcr.io/traceapps/nutritrace:latest'}).json()['recipe']
+    assert nutri['title'] == 'NutriTrace' and [v['target'] for v in nutri['volumes']] == ['/data/db', '/data/uploads']
+    values = {entry['key']: entry['value'] for entry in nutri['env']}
+    assert values['DB_PATH'] == '/data/db/nutritrace.db' and values['INSECURE_COOKIES'] == '1' and 'JWT_SECRET' in values
+    assert info['recipe']['title'] == 'LiftTrace' and info['recipe']['env'][0]['value'] == '/data/db/lifttrace.db'
     assert client.post('/image', headers=TOKEN, json={'image': 'nginx:latest'}).json()['recipe'] is None
     assert client.post('/image', json={'image': 'nginx:latest'}).status_code == 403
+
+
+def test_logs_come_from_managed_services_only_and_hide_secrets(monkeypatch):
+    monkeypatch.setenv('DKDIRECTOR_TOKEN', 'test-token')
+    service_id = 'dkhub-' + 'a' * 32
+    output = ('2026-11-26T13:00:00.1Z \x1b[32mPOST /login password=hunter2 ok\x1b[0m\n'
+              '2026-11-26T13:00:01.1Z {"token":"abc.def","msg":"Küche"}\n'
+              '2026-11-26T13:00:02.1Z Authorization: Bearer xyz123\n')
+    calls = []
+    def run(args, **kwargs):
+        calls.append(args)
+        return main.subprocess.CompletedProcess(args, 0, output)
+    monkeypatch.setattr(main.subprocess, 'run', run)
+    monkeypatch.setattr(main, 'inspect_service', lambda _: {})
+    assert client.get(f'/services/{service_id}/logs').status_code == 403
+    lines = client.get(f'/services/{service_id}/logs', headers=TOKEN).json()['lines']
+    text = '\n'.join(lines)
+    assert 'POST /login password=*** ok' in text and 'Küche' in text and '\x1b' not in text
+    assert not any(secret in text for secret in ('hunter2', 'abc.def', 'xyz123'))
+    assert calls[0][:2] == ['docker', 'logs']
+    def unknown(_):
+        raise main.HTTPException(404, 'Service not found')
+    monkeypatch.setattr(main, 'inspect_service', unknown)
+    assert client.get('/services/other/logs', headers=TOKEN).status_code == 404
+    assert len(calls) == 1
+

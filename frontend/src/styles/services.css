@@ -56,6 +56,9 @@
 .port-choices .button[aria-pressed=true] {border-color:var(--paint); background:var(--paint); color:var(--paint-ink)}
 .director-install .service-more > .director-label {margin-top:10px}
 .install-button {min-height:46px}
+.service-card:has(> .service-log[open]) {grid-column:1/-1}
+.service-log pre {max-height:min(420px,60vh); overflow:auto; margin:10px 0 0; padding:10px 12px; border:1px solid var(--line); border-radius:var(--r-sm); background:var(--bg); color:var(--ink); font:.78rem/1.5 ui-monospace,Consolas,monospace; white-space:pre-wrap; overflow-wrap:anywhere}
+.service-log .check-line {display:flex; align-items:center; gap:10px; min-height:36px}
 .compose-import form {display:grid; gap:10px; justify-items:start}
 .compose-import form label {width:100%}
 .compose-import textarea {font-family:ui-monospace,Consolas,monospace; white-space:pre; overflow-wrap:normal}
