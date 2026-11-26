@@ -92,7 +92,7 @@ test('search and install a service through DKDirector', async ({ page }) => {
   await page.route('**/api/director/install', route => {
     // The first attempt sends no port; the image declares two, so the user picks one.
     if (!route.request().postDataJSON().port) return route.fulfill({ json: {port_required:true, ports:[80, 443]} });
-    expect(route.request().postDataJSON()).toEqual({ name:'nginx', image:'nginx:latest', port:80 });
+    expect(route.request().postDataJSON()).toEqual({ name:'nginx', image:'nginx:latest', port:80, env:[{key:'INSECURE_COOKIES', value:'1'}] });
     apps = [{id:'director-aaaa', route:'nginx', name:'nginx', description:'Docker', category:'Dienste', icon:'globe', color:'sage', url:'http://192.168.1.5:31231', mode:'embed', label:'Docker'}];
     return route.fulfill({ status:201, json: {id:'dkhub-' + 'a'.repeat(32), name:'nginx', state:'running'} });
   });
@@ -198,7 +198,7 @@ test('adding a service shows what it needs and sends the edited settings', async
   await page.getByRole('button', {name:'Erneut versuchen'}).click();
   await expect(page.getByRole('alert')).toContainText('Testende');
   expect(sent.volumes).toEqual([{key:'db', target:'/data/db'}]);
-  expect(sent.env).toEqual([{key:'JWT_SECRET', value:'eigener-schluessel'}, {key:'INSECURE_COOKIES', value:'1'}, {key:'TZ', value:'Europe/Berlin'}]);
+  expect(sent.env).toEqual([{key:'INSECURE_COOKIES', value:'1'}, {key:'JWT_SECRET', value:'eigener-schluessel'}, {key:'TZ', value:'Europe/Berlin'}]);
 });
 
 test('a pasted compose file fills the install form on a phone', async ({ page }) => {
@@ -230,6 +230,7 @@ test('a pasted compose file fills the install form on a phone', async ({ page })
   expect(sent.env[0].key).toBe('SESSION_SECRET');
   expect(sent.env[0].value).toMatch(/^[0-9a-f]{64}$/);
   expect(sent.env[1]).toEqual({key:'SITE_NAME', value:'Zuhause'});
+  expect(sent.env[2]).toEqual({key:'INSECURE_COOKIES', value:'1'});
 });
 
 test('a service shows its log, and the app view warns when sign-ins cannot work', async ({ page }) => {
@@ -255,6 +256,33 @@ test('a service shows its log, and the app view warns when sign-ins cannot work'
   await card.getByRole('button', {name:'Öffnen'}).click();
   await expect(page.getByRole('note')).toContainText('Anmelden klappt hier wahrscheinlich nicht');
   await expect(page.getByRole('link', {name:'DKHub über die Netzwerkadresse öffnen'})).toHaveAttribute('href', 'http://192.168.99.9:4173/lift');
+});
+
+test('settings of an installed service can be changed without seeing its secrets', async ({ page }) => {
+  const id = 'c'.repeat(32);
+  let sent;
+  await page.route('**/api/auth', route => route.fulfill({ json: { password_required: false } }));
+  await page.route('**/api/apps', route => route.fulfill({ json: [] }));
+  await page.route('**/api/director/list', route => route.fulfill({ json: [{id:'dkhub-' + id, name:'LiftTrace', image:'lifttrace:latest', state:'running', host_port:25000}] }));
+  await page.route('**/api/director/services/*/health?*', route => route.fulfill({ json: {status:'reachable', http_status:200} }));
+  await page.route('**/api/director/services/*/config/read', route => route.fulfill({ json: {editable:true, reason:'', suggestions:[], data:['/app/lifttrace.db'],
+    env:[{key:'JWT_SECRET', value:null, secret:true}, {key:'LOG_LEVEL', value:'info', secret:false}]} }));
+  await page.route(/\/api\/director\/services\/[^/]+\/config$/, route => { sent = route.request().postDataJSON(); return route.fulfill({ json: {id:'dkhub-' + id, previous:'dkhub-alt'} }); });
+  await page.goto('/');
+  await page.getByRole('button', {name:'Dienste', exact:true}).click();
+  const card = page.getByRole('article', {name:'LiftTrace'});
+  await card.getByText('Einstellungen ändern').click();
+  await expect(card.getByRole('group', {name:'JWT_SECRET'}).getByLabel('Wert')).toHaveAttribute('placeholder', 'unverändert');
+  await card.getByRole('button', {name:'Einstellung hinzufügen'}).click();
+  const added = card.getByRole('group', {name:/^Einstellung \d+$/});
+  await added.getByLabel('Name').fill('MCP_ENABLED');
+  await added.getByLabel('Wert').fill('1');
+  const save = card.getByRole('button', {name:'Speichern und neu starten'});
+  await expect(save).toBeDisabled();
+  await card.getByLabel('Ich habe verstanden, dass die App neu beginnt.').check();
+  await save.click();
+  await expect(card.getByText('bleibt gestoppt erhalten', {exact:false})).toBeVisible();
+  expect(sent).toEqual({accept_data_loss:true, env:[{key:'JWT_SECRET', value:null}, {key:'LOG_LEVEL', value:'info'}, {key:'INSECURE_COOKIES', value:'1'}, {key:'MCP_ENABLED', value:'1'}]});
 });
 
 test('chat searches the catalog and opens an embedded app', async ({ page }) => {

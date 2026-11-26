@@ -463,6 +463,33 @@ def director_restore(service_id: str, backup_id: str, payload: DirectorRestoreRe
     return director_request(director_backup_path(service_id, backup_id) + "/restore", "POST", payload.model_dump())
 
 
+class DirectorConfig(BaseModel):
+    env: list[dict[str, str | None]] = Field(default_factory=list, max_length=64)
+    accept_data_loss: bool = False
+
+
+def director_service_path(service_id: str, suffix: str) -> str:
+    if not re.fullmatch(r"dkhub-[a-f0-9]{32}", service_id):
+        raise HTTPException(404, "Service not found")
+    return f"/services/{service_id}/{suffix}"
+
+
+@app.post("/api/director/services/{service_id}/config/read")
+def director_read_config(service_id: str, request: Request, admin_password: str = Header(default="", alias="X-DKHub-Admin")):
+    authorize(request, admin_password)
+    return director_request(director_service_path(service_id, "config"))
+
+
+@app.post("/api/director/services/{service_id}/config")
+def director_change_config(service_id: str, payload: DirectorConfig, request: Request,
+                           admin_password: str = Header(default="", alias="X-DKHub-Admin")):
+    authorize(request, admin_password)
+    result = director_request(director_service_path(service_id, "config"), "POST", payload.model_dump())
+    if isinstance(result, dict):
+        sync_tile(result)
+    return result
+
+
 @app.post("/api/director/services/{service_id}/logs")
 def director_logs(service_id: str, request: Request, admin_password: str = Header(default="", alias="X-DKHub-Admin")):
     authorize(request, admin_password)

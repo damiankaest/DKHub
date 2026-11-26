@@ -40,7 +40,6 @@ test('a typical compose file fills the whole form', () => {
   const notes = result.notes.join('\n');
   assert.match(notes, /Ordner von deinem Rechner/);
   assert.match(notes, /INSECURE_COOKIES, RECOVERY_TOKEN/);
-  assert.match(notes, /INSECURE_COOKIES mit Wert 1/);
 });
 
 test('several containers, long syntax and unsupported parts are explained', () => {

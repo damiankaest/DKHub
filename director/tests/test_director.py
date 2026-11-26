@@ -484,3 +484,87 @@ def test_logs_come_from_managed_services_only_and_hide_secrets(monkeypatch):
     assert client.get('/services/other/logs', headers=TOKEN).status_code == 404
     assert len(calls) == 1
 
+
+def config_docker(calls, diff='', mounts=None, fail_run=False, status='running', files=None):
+    service_id = 'dkhub-' + 'a' * 32
+    item = {'Name': '/' + service_id, 'Image': 'sha256:abc', 'State': {'Status': status},
+            'Config': {'Image': 'app:latest', 'Env': ['PATH=/bin', 'JWT_SECRET=geheim', 'MODE=a'],
+                       'Labels': {'io.dkhub.director': 'managed', 'io.dkhub.name': 'App', 'io.dkhub.port': '80',
+                                  'io.dkhub.host-ip': '127.0.0.1', 'io.dkhub.host-port': '25000'}},
+            'Mounts': mounts or [], 'NetworkSettings': {'Ports': {'80/tcp': [{'HostIp': '127.0.0.1', 'HostPort': '25000'}]}},
+            'HostConfig': {}}
+    def fake(*args, **kwargs):
+        calls.append(args)
+        if args[:2] == ('image', 'inspect'):
+            return json.dumps(['PATH=/bin'])
+        if args[0] == 'inspect':
+            return json.dumps([item])
+        if args[0] == 'diff':
+            return diff
+        if args[0] == 'run':
+            files.append(open(args[args.index('--env-file') + 1], encoding='utf-8').read()) if files is not None else None
+            if fail_run:
+                raise main.HTTPException(502, 'Docker konnte die Aktion nicht ausführen.')
+        if args[0] == 'ps':
+            return ''
+        return ''
+    return service_id, fake
+
+
+def setup_config(monkeypatch, calls, **options):
+    monkeypatch.setenv('DKDIRECTOR_TOKEN', 'test-token')
+    monkeypatch.setenv('DKDIRECTOR_BIND_IP', '127.0.0.1')
+    service_id, fake = config_docker(calls, **options)
+    monkeypatch.setattr(main, 'docker', fake)
+    monkeypatch.setattr(main, 'storage_issue', lambda *args, **kwargs: None)
+    monkeypatch.setattr(main, 'load_definition', lambda *args, **kwargs: None)
+    return service_id
+
+
+def test_config_hides_secrets_and_ignores_throwaway_files(monkeypatch):
+    calls = []
+    volume = {'Type': 'volume', 'Name': 'dkhub-' + 'a' * 32 + '.data', 'Destination': '/data/db'}
+    service_id = setup_config(monkeypatch, calls, mounts=[volume],
+                              diff='A /data\nA /data/db\nA /run/nginx.pid\nA /var/cache/x\nC /app\nA /app/uploads\nA /app/uploads/photo.jpg\n')
+    config = client.get(f'/services/{service_id}/config', headers=TOKEN).json()
+    assert config['env'] == [{'key': 'JWT_SECRET', 'value': None, 'secret': True}, {'key': 'MODE', 'value': 'a', 'secret': False}]
+    assert config['data'] == ['/app/uploads/photo.jpg']
+    assert 'geheim' not in json.dumps(config)
+
+
+def test_new_settings_keep_secrets_port_and_volumes_and_remove_the_old_container(monkeypatch):
+    calls, files = [], []
+    volume = {'Type': 'volume', 'Name': 'dkhub-' + 'a' * 32 + '.data', 'Destination': '/data/db'}
+    service_id = setup_config(monkeypatch, calls, mounts=[volume], files=files)
+    body = {'env': [{'key': 'JWT_SECRET', 'value': None}, {'key': 'MCP_ENABLED', 'value': '1'}]}
+    response = client.post(f'/services/{service_id}/config', headers=TOKEN, json=body)
+    assert response.status_code == 200, response.text
+    assert response.json()['previous'] is None
+    assert files == ['JWT_SECRET=geheim\nMCP_ENABLED=1\n']
+    run = next(args for args in calls if args[0] == 'run')
+    assert run[run.index('--publish') + 1] == '127.0.0.1:25000:80'
+    assert run[run.index('--mount') + 1].endswith('.data,dst=/data/db,volume-nocopy')
+    steps = [args[0] for args in calls if args[0] in {'stop', 'rename', 'run', 'rm', 'start'}]
+    assert steps == ['stop', 'rename', 'run', 'rm']
+
+
+def test_data_outside_volumes_needs_consent_and_keeps_the_old_container(monkeypatch):
+    calls, files = [], []
+    service_id = setup_config(monkeypatch, calls, diff='A /app/app.db\n', files=files)
+    path = f'/services/{service_id}/config'
+    assert client.post(path, headers=TOKEN, json={'env': []}).status_code == 409
+    assert not any(args[0] in {'stop', 'rename', 'run', 'rm'} for args in calls)
+    response = client.post(path, headers=TOKEN, json={'env': [{'key': 'A', 'value': '1'}], 'accept_data_loss': True})
+    assert response.status_code == 200 and response.json()['previous'].startswith(service_id + '-alt-')
+    assert not any(args[0] == 'rm' for args in calls)
+
+
+def test_a_failed_start_brings_the_previous_container_back(monkeypatch):
+    calls = []
+    service_id = setup_config(monkeypatch, calls, fail_run=True)
+    response = client.post(f'/services/{service_id}/config', headers=TOKEN, json={'env': [{'key': 'A', 'value': '1'}]})
+    assert response.status_code == 502 and 'bisherige Konfiguration läuft weiter' in response.json()['detail']
+    renames = [args for args in calls if args[0] == 'rename']
+    assert renames[1] == ('rename', renames[0][2], service_id)
+    assert [args[0] for args in calls][-1] == 'start'
+    assert client.post(f'/services/{service_id}/config', headers=TOKEN, json={'env': [{'key': 'NEU', 'value': None}]}).status_code == 422

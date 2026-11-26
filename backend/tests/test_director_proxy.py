@@ -113,4 +113,3 @@ def test_logs_require_admin_and_a_service_id(monkeypatch):
     assert client.post('/api/director/services/other/logs', headers=HEADERS).status_code == 404
     assert client.post(f'/api/director/services/{service_id}/logs', headers=HEADERS).json() == {'lines': ['x']}
     assert calls == [f'/services/{service_id}/logs']
-

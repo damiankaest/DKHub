@@ -20,7 +20,7 @@ from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, model_validator
 
-from .service_data import (MountRequest, backup_router, load_definition, save_definition,
+from .service_data import (MountRequest, backup_router, definition_path, load_definition, save_definition, write_definition,
                            service_data_operation, set_definition_image, storage_issue, volume_engine, volume_view)
 from .volumes import BackupError, Volume, validate_mounts
 from .recipes import recipe_for
@@ -420,6 +420,143 @@ def service_health(service_id: str, wait: int = Query(0, ge=0, le=30), x_directo
 
 
 app.include_router(backup_router(check_token, inspect_service))
+
+
+SECRET_NAME = re.compile(r"SECRET|PASSWORD|PASSWD|TOKEN|PRIVATE|API_?KEY|_KEY$|_PASS$", re.I)
+URL_PASSWORD = re.compile(r"://[^/\s]*:[^/\s]*@")
+# Files an app may write that nobody would miss.
+THROWAWAY = re.compile(r"^/(tmp|run|var/run|var/tmp|var/cache|var/log|proc|sys|dev|root/\.npm|root/\.cache)(/|$)|\.(pid|sock)$")
+
+
+class ConfigEntry(BaseModel):
+    key: str = Field(max_length=128, pattern=r"^[A-Za-z_][A-Za-z0-9_]*$")
+    # None keeps the stored value, so secrets never have to travel to the browser.
+    value: str | None = Field(default=None, max_length=4096, pattern=r"^[^\r\n\x00]*$")
+
+
+class ConfigRequest(BaseModel):
+    env: list[ConfigEntry] = Field(default_factory=list, max_length=64)
+    accept_data_loss: bool = False
+
+
+def container_details(service_id: str) -> dict:
+    inspect_service(service_id)  # Only containers managed by DKHub.
+    try:
+        item, = json.loads(docker("inspect", "--", service_id))
+        item["ImageEnv"] = json.loads(docker("image", "inspect", "--format", "{{json .Config.Env}}", item["Image"])) or []
+        return item
+    except (ValueError, TypeError, KeyError) as exc:
+        raise HTTPException(502, "Invalid Docker response") from exc
+
+
+def own_env(item: dict) -> dict:
+    """Settings given to this container, without what the image brings along."""
+    return dict(entry.split("=", 1) for entry in item["Config"].get("Env") or []
+                if "=" in entry and entry not in item["ImageEnv"])
+
+
+def managed_mounts(item: dict) -> list:
+    prefix = item["Name"].lstrip("/") + "."
+    return [mount for mount in item.get("Mounts") or []
+            if mount.get("Type") == "volume" and str(mount.get("Name", "")).startswith(prefix)]
+
+
+def unsaved_data(item: dict) -> list[str]:
+    """Paths a recreated container would not have: files in its own layer and unmanaged volumes."""
+    name = item["Name"].lstrip("/")
+    managed = [mount["Destination"] for mount in managed_mounts(item)]
+    other = [mount["Destination"] for mount in item.get("Mounts") or [] if mount["Destination"] not in managed]
+    added = [line[2:] for line in docker("diff", name).splitlines() if line.startswith("A ")]
+    parents = {path.rsplit("/", 1)[0] for path in added}
+    files = [path for path in added
+             if path not in parents and not THROWAWAY.search(path)
+             and not any(path == target or path.startswith(target + "/") or target.startswith(path + "/") for target in managed)]
+    return sorted(set(files + other))[:20]
+
+
+@app.get('/services/{service_id}/config')
+def read_config(service_id: str, x_director_token: str = Header(default="")):
+    check_token(x_director_token)
+    item = container_details(service_id)
+    if (item["Config"].get("Labels") or {}).get(FORGE_LABEL):
+        return {"editable": False, "reason": "Eigene DKForge-Projekte werden über ihr Projekt konfiguriert.",
+                "env": [], "data": [], "suggestions": []}
+    env = []
+    for key, value in own_env(item).items():
+        secret = bool(SECRET_NAME.search(key) or URL_PASSWORD.search(value))
+        env.append({"key": key, "value": None if secret else value, "secret": secret})
+    suggestions = [entry.split("=", 1)[0] for entry in item["ImageEnv"]]
+    return {"editable": True, "reason": "", "env": env, "data": unsaved_data(item),
+            "suggestions": [key for key in suggestions if key not in {"PATH", "HOSTNAME"}]}
+
+
+def recreate(item: dict, env: list, keep_previous: bool) -> str | None:
+    """Replace the container with one using new settings. On any failure the old one comes back."""
+    labels = item["Config"]["Labels"]
+    service_id = item["Name"].lstrip("/")
+    port = labels["io.dkhub.port"]
+    ip = binding_ip()
+    published = ((item.get("NetworkSettings") or {}).get("Ports") or {}).get(f"{port}/tcp") or []
+    binding = fixed_binding(item, port) or (published[0] if published else None)
+    host_port = int(binding["HostPort"]) if binding and binding.get("HostPort") else free_port(ip)
+    mounts = [arg for mount in managed_mounts(item) for arg in
+              ("--mount", f"type=volume,src={mount['Name']},dst={mount['Destination']},volume-nocopy")]
+    running = item["State"]["Status"] in {"running", "restarting"}
+    previous = f"{service_id}-alt-{uuid4().hex[:8]}"
+    if running:
+        docker("stop", "--", service_id, timeout=60)
+    renamed = False
+    try:
+        docker("rename", service_id, previous)
+        renamed = True
+        with env_file(env) as env_args:
+            launch_service(service_id, labels["io.dkhub.name"], item["Config"]["Image"], int(port), ip, host_port, (),
+                           runtime=(*mounts, *env_args))
+        if port_stays_blocked(service_id):
+            raise HTTPException(409, port_taken_message(host_port))
+    except (HTTPException, OSError) as exc:
+        if renamed:
+            if container_exists(service_id):
+                docker("rm", "-f", service_id)
+            docker("rename", previous, service_id)
+        if running:
+            docker("start", "--", service_id, timeout=60)
+        detail = exc.detail if isinstance(exc, HTTPException) else "Die Einstellungen konnten nicht übergeben werden."
+        raise HTTPException(getattr(exc, "status_code", 502), f"{detail} Die bisherige Konfiguration läuft weiter.") from exc
+    if not running:
+        docker("stop", "--", service_id, timeout=60)
+    definition = load_definition(service_id, required=False)
+    if definition and (definition[0]["host_ip"], definition[0]["host_port"]) != (ip, host_port):
+        write_definition(definition_path(service_id), {**definition[0], "host_ip": ip, "host_port": host_port}, replace=True)
+    if keep_previous:
+        return previous
+    docker("rm", previous)
+    return None
+
+
+@app.post('/services/{service_id}/config')
+def change_config(service_id: str, payload: ConfigRequest, x_director_token: str = Header(default="")):
+    check_token(x_director_token)
+    if len({entry.key for entry in payload.env}) != len(payload.env):
+        raise HTTPException(422, "Jede Einstellung darf nur einmal vorkommen.")
+    with service_data_operation(), INSTALL_LOCK:
+        item = container_details(service_id)
+        if (item["Config"].get("Labels") or {}).get(FORGE_LABEL):
+            raise HTTPException(409, "Eigene DKForge-Projekte werden über ihr Projekt konfiguriert.")
+        current = own_env(item)
+        env = []
+        for entry in payload.env:
+            if entry.value is None and entry.key not in current:
+                raise HTTPException(422, f"Für {entry.key} fehlt ein Wert.")
+            env.append((entry.key, current[entry.key] if entry.value is None else entry.value))
+        issue = storage_issue(service_view(item))
+        if issue:
+            raise HTTPException(409, issue)
+        data = unsaved_data(item)
+        if data and not payload.accept_data_loss:
+            raise HTTPException(409, "Die App hat Daten außerhalb eines Volumes. Bestätige das, bevor sie neu erstellt wird.")
+        previous = recreate(item, env, keep_previous=bool(data))
+    return {**inspect_service(service_id), "previous": previous}
 
 
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")

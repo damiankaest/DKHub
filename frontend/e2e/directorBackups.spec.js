@@ -70,7 +70,8 @@ test('keeps multiple optional mount definitions when Docker asks for a port', as
   await expect(secondPath).toHaveValue('/srv/logs');
   await page.getByRole('button', { name: 'Installieren und starten' }).click();
   const expected = { name: 'test', image: 'test:latest',
-    volumes: [{ key: 'data', target: '/srv/data' }, { key: 'logs', target: '/srv/logs' }] };
+    volumes: [{ key: 'data', target: '/srv/data' }, { key: 'logs', target: '/srv/logs' }],
+    env: [{ key: 'INSECURE_COOKIES', value: '1' }] };
   await expect(page.getByText('Testdienst wurde installiert und in deine Bibliothek gelegt.')).toBeVisible();
   expect(attempts).toEqual([expected, { ...expected, port: 80 }]);
   await page.getByRole('button', { name: 'Daten und Backups' }).click();

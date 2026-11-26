@@ -140,7 +140,6 @@ function readEnvironment(environment, notes, randomSecret) {
     rows.set(key, { key, value, secret, generate, required, label: generate ? `${key} (neu erzeugt)` : undefined });
   }
   if (empty.length) notes.push(`Leere, optionale Einstellungen ausgelassen: ${empty.join(', ')}.`);
-  if (empty.includes('INSECURE_COOKIES')) notes.push('Meldet dich die App über http:// immer wieder ab, füge INSECURE_COOKIES mit Wert 1 hinzu (nur im Heimnetz).');
   if (rows.size > MAX_ENV) notes.push(`Nur die ersten ${MAX_ENV} Einstellungen wurden übernommen.`);
   return [...rows.values()].slice(0, MAX_ENV);
 }

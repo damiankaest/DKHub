@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { EnvFields, envPayload, randomSecret } from './EnvFields';
+import { DEFAULT_ID, defaultEnv } from './defaultEnv';
 import { Icon } from '../Icon';
 import { Notice } from './Notice';
 import { VolumeFields, volumePayload } from './VolumeFields';
@@ -74,7 +75,7 @@ export function InstallPanel({ locked, onSearch, onInspect, onInstall }) {
   }
   function choose(item) {
     setImage(item.name); setName(item.name.split('/').pop()); setTag('latest'); setPort(''); setPortChoices(null); setError('');
-    setVolumeRows([]); setEnvRows([]); setImported(null);
+    setVolumeRows([]); setEnvRows(defaultEnv()); setImported(null);
     lookUp(`${item.name}:latest`);
   }
   // Fields from a pasted compose file come first; the image check only adds what is missing.
@@ -83,7 +84,8 @@ export function InstallPanel({ locked, onSearch, onInspect, onInstall }) {
     setPort(service.ports.length === 1 ? String(service.ports[0]) : '');
     setPortChoices(service.ports.length > 1 ? service.ports : null);
     setVolumeRows(service.volumes.map((volume, id) => ({ ...volume, id: 700 + id })));
-    setEnvRows(service.env.map((entry, id) => ({ ...entry, id: 2000 + id })));
+    const rows = service.env.map((entry, id) => ({ ...entry, id: 2000 + id }));
+    setEnvRows([...rows, ...defaultEnv().filter(item => !rows.some(row => row.key === item.key))]);
     setImported(service.notes);
     lookUp(`${service.image}:${service.tag}`);
   }
@@ -147,7 +149,7 @@ export function InstallPanel({ locked, onSearch, onInspect, onInstall }) {
       : needs.volumes.length ? 'Das Image nennt eigene Datenordner. Sie sind unten schon als Volumes eingetragen.'
       : 'Das Image nennt keine Datenordner oder Einstellungen. Schau in die Anleitung der App: Ohne Volume gehen ihre Daten beim Entfernen verloren.'}</Notice>}
     <VolumeFields rows={volumeRows} onChange={setVolumeRows} disabled={busy} open={volumeRows.length > 0} />
-    <EnvFields rows={envRows} onChange={setEnvRows} suggestions={needs?.env} disabled={busy} open={envRows.length > 0} />
+    <EnvFields rows={envRows} onChange={setEnvRows} suggestions={needs?.env} disabled={busy} open={envRows.some(row => row.id !== DEFAULT_ID)} />
     <p>Braucht die App eine eigene Datenbank in einem zweiten Container, kann DKHub das noch nicht einrichten.</p>
     {pending === 'install' && <Notice type="busy">Die App wird geladen und gestartet. Beim ersten Mal kann das einige Minuten dauern. Bitte bleib auf dieser Seite.</Notice>}
     {error && <Notice type="error">{error}</Notice>}
