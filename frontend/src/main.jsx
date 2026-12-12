@@ -241,3 +241,9 @@ function App() {
 }
 
 createRoot(document.getElementById('root')).render(<App/>);
+
+// Installable app (PWA). Browsers allow service workers only over HTTPS or on localhost; over plain
+// http the iPhone still offers "Zum Home-Bildschirm" through the apple-* tags in index.html.
+if ('serviceWorker' in navigator && window.isSecureContext) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+}

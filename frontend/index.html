@@ -2,9 +2,21 @@
 <html lang="de">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#f3f6f8" />
+    <meta name="description" content="Deine Apps und Dienste zu Hause" />
     <link rel="icon" type="image/svg+xml" href="/dkhub.svg" />
+    <!-- Home screen app: Android reads the manifest, iPhone the apple-* tags (these also work over http). -->
+    <link rel="manifest" href="/manifest.json" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="DKHub" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <!-- Link previews in WhatsApp and other messengers. -->
+    <meta property="og:title" content="DKHub" />
+    <meta property="og:description" content="Deine Apps und Dienste zu Hause" />
+    <meta property="og:image" content="/icon-512.png" />
     <title>DKHub · App-Bibliothek</title>
   </head>
   <body>

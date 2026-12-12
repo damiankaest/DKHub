@@ -14,7 +14,8 @@ def password_required() -> bool:
 def local_host(hostname: str) -> bool:
     """Without a password, reject foreign domains that resolve to this server (DNS rebinding)."""
     own = socket.gethostname().lower()
-    if hostname in {"localhost", own, f"{own}.local", f"{own}.fritz.box"}:
+    public = os.environ.get("DKHUB_PUBLIC_HOST", "").strip().lower()
+    if hostname in {"localhost", own, f"{own}.local", f"{own}.fritz.box"} or (public and hostname == public):
         return True
     try:
         ipaddress.ip_address(hostname)

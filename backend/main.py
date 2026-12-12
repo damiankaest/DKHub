@@ -330,7 +330,7 @@ def director_search(request: Request, q: str, admin_password: str = Header(defau
 @app.post("/api/director/list")
 def director_list(request: Request, admin_password: str = Header(default="", alias="X-DKHub-Admin")):
     authorize_privileged(request, admin_password)
-    return director_request("/services")
+    return [{**item, "link_host": link_host()} if isinstance(item, dict) else item for item in director_request("/services")]
 
 
 def director_host() -> str:
@@ -344,6 +344,25 @@ def director_host() -> str:
     except ValueError as exc:
         raise HTTPException(503, "DKDIRECTOR_BIND_IP muss die IPv4-Adresse dieses Rechners sein.") from exc
     return host
+
+
+HOSTNAME = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*")
+
+
+def link_host() -> str:
+    """The name in tile links, e.g. pc.fritz.box from DKHUB_PUBLIC_HOST; otherwise the bind address.
+
+    A name gives links people can share and tap, and the Hub and its apps opened under one name are
+    the same site for the browser, so sign-in cookies of embedded apps work.
+    """
+    name = os.environ.get("DKHUB_PUBLIC_HOST", "").strip().lower()
+    return name if HOSTNAME.fullmatch(name) else director_host()
+
+
+def relink(url: str) -> str:
+    """Put the link name into a URL Director reported with the bind address."""
+    parts = urlsplit(url)
+    return parts._replace(netloc=f"{link_host()}:{parts.port}" if parts.port else link_host()).geturl()
 
 
 def save_service_tile(service_id: str, name: str, image: str, url: str) -> AppEntry:
@@ -392,7 +411,7 @@ def director_install(payload: DirectorRequest, request: Request, admin_password:
     if not isinstance(result, dict) or not result.get("host_port") or result.get("host_ip") != host:
         raise HTTPException(502, "Service may exist but has no verified port; check DKDirector before retrying")
     try:
-        save_service_tile(result["id"], payload.name, payload.image, f"http://{host}:{int(result['host_port'])}")
+        save_service_tile(result["id"], payload.name, payload.image, f"http://{link_host()}:{int(result['host_port'])}")
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise HTTPException(500, "Service may be running but its tile could not be saved; check DKDirector") from exc
     return result
@@ -409,7 +428,7 @@ def director_tile(service_id: str, request: Request, admin_password: str = Heade
     if not service.get("host_port") or service.get("host_ip") != host:
         raise HTTPException(409, "Start the service first; it has no address on this server")
     try:
-        return save_service_tile(service_id, service["name"], service["image"], f"http://{host}:{int(service['host_port'])}")
+        return save_service_tile(service_id, service["name"], service["image"], f"http://{link_host()}:{int(service['host_port'])}")
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise HTTPException(500, "The tile could not be saved") from exc
 
@@ -420,8 +439,9 @@ def sync_tile(service: dict) -> None:
     try:
         app_id = "director-" + service["id"][6:]
         tile = next((item for item in list_apps() if item.id == app_id), None)
-        if tile and service.get("host_port") and service.get("host_ip") == host and urlsplit(tile.url).hostname == host:
-            save_service_tile(service["id"], tile.name, service.get("image", ""), f"http://{host}:{int(service['host_port'])}")
+        if (tile and service.get("host_port") and service.get("host_ip") == host
+                and urlsplit(tile.url).hostname in {host, link_host()}):
+            save_service_tile(service["id"], tile.name, service.get("image", ""), f"http://{link_host()}:{int(service['host_port'])}")
     except (OSError, ValueError, KeyError, TypeError):
         pass  # The service list still offers to update an outdated address.
 
@@ -651,7 +671,8 @@ def director_action(service_id: str, action: str, request: Request, admin_passwo
 # director_request and list_apps are looked up per call, so tests can replace them.
 app.include_router(mcp_router(lambda *args: director_request(*args), lambda: list_apps()))
 app.include_router(forge_router(lambda *args: director_request(*args),
-                               lambda: director_host(), lambda *args: save_service_tile(*args)))
+                               lambda: director_host(),
+                               lambda service_id, name, image, url: save_service_tile(service_id, name, image, relink(url))))
 
 
 class SettingsUpdate(BaseModel):

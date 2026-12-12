@@ -5,7 +5,8 @@ export const tileId = service => 'director-' + service.id.replace(/^dkhub-/, '')
 
 export function outdated(tile, service) {
   if (!tile || !service.host_port) return false;
-  try { return new URL(tile.url).host !== `${service.host_ip}:${service.host_port}`; } catch { return false; }
+  // link_host: the name DKHub uses in links (DKHUB_PUBLIC_HOST), otherwise the bind address.
+  try { return new URL(tile.url).host !== `${service.link_host || service.host_ip}:${service.host_port}`; } catch { return false; }
 }
 
 export const isActive = service => service.state === 'running' || service.state === 'restarting';

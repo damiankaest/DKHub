@@ -215,3 +215,29 @@ def test_adopt_route_needs_the_password_and_forwards(monkeypatch):
     assert client.post(path, json=body, headers={'Origin': 'http://testserver'}).status_code == 403
     assert client.post(path, json=body, headers=HEADERS).status_code == 200
     assert calls == [(f'/services/{service_id}/volumes/adopt', 'POST', body)]
+
+
+def test_tiles_use_the_public_name_so_links_can_be_shared(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, 'CATALOG', tmp_path / 'apps.json')
+    monkeypatch.setenv('DKHUB_ADMIN_PASSWORD', 'secret')
+    monkeypatch.setenv('DKDIRECTOR_BIND_IP', '192.168.1.40')
+    monkeypatch.setenv('DKHUB_PUBLIC_HOST', 'PC-Home.fritz.box')
+    service_id = 'dkhub-' + 'b' * 32
+    service = {'id': service_id, 'name': 'Mealie', 'image': 'mealie:1', 'host_port': 21097, 'host_ip': '192.168.1.40'}
+    monkeypatch.setattr(main, 'director_request', lambda *args: [service])
+    assert client.post(f'/api/director/services/{service_id}/tile', headers=HEADERS).json()['url'] == 'http://pc-home.fritz.box:21097'
+    assert client.post('/api/director/list', headers=HEADERS).json()[0]['link_host'] == 'pc-home.fritz.box'
+    assert main.relink('http://192.168.1.40:20457') == 'http://pc-home.fritz.box:20457'
+    monkeypatch.setenv('DKHUB_PUBLIC_HOST', 'bad host/with space')
+    assert main.link_host() == '192.168.1.40'
+
+
+def test_no_auth_accepts_the_public_name_as_host(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, 'CATALOG', tmp_path / 'apps.json')
+    monkeypatch.setenv('DKHUB_NO_AUTH', '1')
+    monkeypatch.setenv('DKHUB_PUBLIC_HOST', 'dkhub.fritz.box')
+    named = TestClient(main.app, base_url='http://dkhub.fritz.box')
+    payload = {'name': 'Link', 'url': 'https://example.com'}
+    assert named.post('/api/apps', json=payload, headers={'Origin': 'http://dkhub.fritz.box'}).status_code == 201
+    other = TestClient(main.app, base_url='http://evil.example')
+    assert other.post('/api/apps', json=payload, headers={'Origin': 'http://evil.example'}).status_code == 403
