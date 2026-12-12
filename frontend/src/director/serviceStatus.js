@@ -19,6 +19,10 @@ export function describe(service, health) {
   if (service.state === 'restarting' || status === 'restarting') {
     return { tone: 'bad', label: 'Startet nicht', text: 'Der Dienst startet immer wieder neu. Meist braucht diese App zusätzliche Einstellungen, die DKHub noch nicht anbietet.' };
   }
+  // Docker only keeps a start error when a start failed, never after a manual stop.
+  if (service.state !== 'running' && service.start_error && service.autostart) {
+    return { tone: 'bad', label: 'Start fehlgeschlagen', text: `Docker konnte den Dienst nicht starten: ${service.start_error} Nach dem Hochfahren versucht DKDirector es einige Minuten lang erneut, sobald die Netzwerkadresse bereit ist. Sonst starte ihn selbst.` };
+  }
   if (service.state !== 'running' || status === 'stopped') return { tone: 'idle', label: 'Gestoppt', text: '' };
   if (status === 'reachable') return { tone: 'ok', label: 'Bereit', text: '' };
   if (status === 'unreachable') {

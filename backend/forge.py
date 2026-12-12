@@ -16,7 +16,8 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from admin_auth import require_admin
+from admin_auth import require_privileged
+from data_paths import hub_dir
 from forge_plan import Idea, Plan, propose
 from forge_project import generate, owns_project, project_path, validate_path
 from forge_source import source_digest
@@ -38,7 +39,7 @@ class WatchSetting(BaseModel):
 
 
 def forge_root():
-    return Path(os.environ.get("DKFORGE_ROOT", Path(__file__).parent / ".local" / "forge")).resolve()
+    return Path(os.environ.get("DKFORGE_ROOT", hub_dir() / "forge")).resolve()
 
 
 class Store:
@@ -75,6 +76,22 @@ class Store:
         return project_path(self.root / "projects", record["plan"]["name"])
 
 
+def forget_deployment(project_id):
+    """The project's service was uninstalled: publishing starts again from the built image."""
+    store = Store(forge_root())
+    try:
+        record = store.read(project_id)
+    except HTTPException as exc:
+        if exc.status_code == 404:
+            return
+        raise
+    # Director starts a new Forge service from the :v1 tag, so the current sources are built under it again.
+    record.update(status="generated" if record.get("generated") else "draft", phase="build", service_id=None,
+                  url=None, tile_id=None, published_image=None, pending_release=None, watch=False, error=None,
+                  image=f"dkforge/project-{project_id}:v1", image_built=False)
+    store.save(record)
+
+
 def build_image(folder, image, log):
     validate_path(folder)
     try:
@@ -107,13 +124,19 @@ def build_router(director_request, director_host, save_tile):
             stopped.set()
             watcher.join(timeout=2)
 
-    router = APIRouter(prefix="/api/forge", dependencies=[Depends(require_admin)], lifespan=lifespan)
+    router = APIRouter(prefix="/api/forge", dependencies=[Depends(require_privileged)], lifespan=lifespan)
 
     def check_revision(record, revision):
         if record["revision"] != revision:
             raise HTTPException(409, "Der Plan ist inzwischen geändert. Öffne den aktuellen Projektstand.")
 
     def view(record):
+        # Paths follow the current data folder, so a moved DKHUB_DATA_DIR shows the right place.
+        store = Store(forge_root())
+        if record.get("generated"):
+            record = {**record, "path": str(store.folder(record))}
+        if record.get("log"):
+            record = {**record, "log": str(store.state / f"{record['id']}.build.log")}
         if record["status"] in {"queued", "running"} and record["id"] not in active:
             return {**record, "status": "failed",
                     "error": "Der letzte Lauf wurde unterbrochen. Du kannst ab dem gespeicherten Stand fortfahren."}

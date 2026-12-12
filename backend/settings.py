@@ -6,7 +6,9 @@ from pathlib import Path
 from threading import Lock
 from fastapi import HTTPException
 
-SETTINGS = Path(os.environ.get('DKHUB_SETTINGS_FILE', Path(__file__).parent / '.local' / 'settings.json'))
+from data_paths import hub_dir
+
+SETTINGS = Path(os.environ.get('DKHUB_SETTINGS_FILE', hub_dir() / 'settings.json'))
 LOCK = Lock()
 
 
@@ -14,7 +16,7 @@ def read_settings():
     try:
         if not SETTINGS.exists():
             return {}
-        value = json.loads(SETTINGS.read_text(encoding='utf-8'))
+        value = json.loads(SETTINGS.read_text(encoding='utf-8-sig'))
         if not isinstance(value, dict):
             raise ValueError()
         return value

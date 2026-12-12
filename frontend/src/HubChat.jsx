@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Icon } from './Icon';
 import { useAuthRequired } from './auth';
+import { AppsAccess } from './assistant/AppsAccess';
 import { AssistantMessage, AssistantWelcome } from './assistant/AssistantMessages';
 import { SignalMark } from './assistant/AssistantArt';
 import { useAssistantChat } from './assistant/useAssistantChat';
@@ -28,7 +29,8 @@ export function HubChat({apps,activeId,context,tools,visible,onClose,onExternal}
   const authRequired=useAuthRequired();
   const chat=useAssistantChat({call:tools.call,authRequired,activeId,visible,onNavigate:()=>{if(narrow) onClose(false);}});
   const {mode,thread,input,password,busy}=chat;
-  const needsKey=authRequired && mode==='ai' && !password.trim();
+  // App data always needs the password; the server enforces it.
+  const needsKey=((authRequired && mode==='ai') || mode==='apps') && !password.trim();
   useLayoutEffect(()=>{
     if(!visible) return;
     const dialog=sheet.current;
@@ -78,20 +80,22 @@ export function HubChat({apps,activeId,context,tools,visible,onClose,onExternal}
     <div className="assistant-modebar"><div className="assistant-modes" role="group" aria-label="Antwortmodus">
       <button type="button" aria-pressed={mode==='local'} onClick={()=>changeMode('local')}><Icon name="library" size={15}/>Lokal</button>
       <button type="button" aria-pressed={mode==='ai'} onClick={()=>changeMode('ai')}><Icon name="spark" size={16}/>KI-Chat</button>
-    </div><span className="assistant-modehint">{mode==='local'?'Ohne Cloud':'Jev · TypeSafe'}</span></div>
+      <button type="button" aria-pressed={mode==='apps'} onClick={()=>changeMode('apps')}><Icon name="link" size={16}/>Meine Apps</button>
+    </div><span className="assistant-modehint">{mode==='local'?'Ohne Cloud':mode==='apps'?'OpenAI':'Jev · TypeSafe'}</span></div>
     <div className="assistant-scroll" ref={log} onScroll={e=>{const el=e.currentTarget;follow.current=el.scrollHeight-el.scrollTop-el.clientHeight<44;}}>
+      {mode==='apps' && <AppsAccess password={password} setPassword={chat.setPassword}/>}
       {mode==='ai' && <AiAccess password={password} setPassword={chat.setPassword} authRequired={authRequired}/>}
       {!thread.length && <AssistantWelcome mode={mode} apps={apps} activeId={activeId} disabled={needsKey||busy} onSend={send}/>}
       <div className="assistant-thread" role="log" aria-live="polite" aria-label="Chatverlauf" aria-relevant="additions">
         {thread.map(m=><AssistantMessage key={m.id} message={m} apps={apps} onPick={app=>{follow.current=true;void chat.pick(app);}} onExternal={onExternal} onRetry={send} disabled={busy}/>)}
-        {busy && <p className="assistant-thinking"><SignalMark size={17}/>{mode==='ai'?'Der Assistent antwortet …':'Einen Moment …'}</p>}
+        {busy && <p className="assistant-thinking"><SignalMark size={17}/>{mode==='apps'?'Der Assistent fragt deine Apps …':mode==='ai'?'Der Assistent antwortet …':'Einen Moment …'}</p>}
       </div>
     </div>
     <footer className="assistant-foot">
       <form className="assistant-composer" onSubmit={e=>{e.preventDefault();send(input);}}>
         <label className="sr-only" htmlFor="assistant-input">Nachricht an DKHub</label>
-        <textarea rows="2" ref={field} id="assistant-input" value={input} maxLength={500} onChange={e=>chat.setInput(e.target.value)}
-          placeholder={mode==='local'?'Eine App suchen oder öffnen …':'Was möchtest du machen?'} onKeyDown={e=>{
+        <textarea rows="2" ref={field} id="assistant-input" value={input} maxLength={mode==='apps'?1000:500} onChange={e=>chat.setInput(e.target.value)}
+          placeholder={mode==='local'?'Eine App suchen oder öffnen …':mode==='apps'?'Frag nach deinen Daten …':'Was möchtest du machen?'} onKeyDown={e=>{
             if(e.key==='Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.nativeEvent.keyCode!==229){e.preventDefault();send(input);}
           }}/>
         <div className="composer-actions"><span className="composer-caption">{input.length >= 400 ? input.length + ' / 500' : ''}</span>

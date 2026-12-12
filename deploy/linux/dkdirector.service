@@ -1,0 +1,21 @@
+[Unit]
+Description=DKDirector (Docker-Dienste für DKHub)
+Documentation=file:///opt/dkhub/deploy/linux/README.md
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Eigener Benutzer in der Gruppe docker. Docker-Zugriff entspricht Root-Rechten, deshalb nur hier.
+User=dkdirector
+Group=dkhub
+EnvironmentFile=/etc/dkhub/dkhub.env
+WorkingDirectory=/opt/dkhub
+ExecStart=/opt/dkhub/backend/.venv/bin/python -m uvicorn director.main:app --app-dir /opt/dkhub --host 127.0.0.1 --port ${DKDIRECTOR_PORT}
+Restart=always
+RestartSec=5
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

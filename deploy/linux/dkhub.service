@@ -1,0 +1,20 @@
+[Unit]
+Description=DKHub
+Documentation=file:///opt/dkhub/deploy/linux/README.md
+After=network-online.target dkdirector.service
+Wants=network-online.target dkdirector.service
+
+[Service]
+Type=simple
+# Ohne Docker-Zugriff: DKHub spricht Docker nur über DKDirector an.
+User=dkhub
+Group=dkhub
+EnvironmentFile=/etc/dkhub/dkhub.env
+WorkingDirectory=/opt/dkhub/backend
+ExecStart=/opt/dkhub/backend/.venv/bin/python -m uvicorn main:app --host ${DKHUB_HOST} --port ${DKHUB_PORT}
+Restart=always
+RestartSec=5
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

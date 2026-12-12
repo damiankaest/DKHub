@@ -19,6 +19,7 @@ const restorePath = base + '/backups/' + backupId + '/restore';
 test.beforeEach(async ({ page }) => {
   await page.route('**/api/**', route => route.fulfill({ status: 404 }));
   await page.route('**/api/auth', route => route.fulfill({ json: { password_required: false } }));
+  await page.route('**/api/mcp/*/probe', route => route.fulfill({ json: { state: 'none', connected: false } }));
   await page.route('**/api/theme', route => route.fulfill({ json: defaultTheme }));
   await page.route('**/api/apps', route => route.fulfill({ json: [] }));
   await page.route('**/api/director/services/*/health?*', route => route.fulfill({ json: { status: 'reachable', http_status: 200 } }));
@@ -73,7 +74,10 @@ test('keeps multiple optional mount definitions when Docker asks for a port', as
     volumes: [{ key: 'data', target: '/srv/data' }, { key: 'logs', target: '/srv/logs' }],
     env: [{ key: 'INSECURE_COOKIES', value: '1' }] };
   await expect(page.getByText('Testdienst wurde installiert und in deine Bibliothek gelegt.')).toBeVisible();
-  expect(attempts).toEqual([expected, { ...expected, port: 80 }]);
+  // The retry after the port question carries the same install ID, so it cannot create a second service.
+  expect(attempts[0].install_id).toMatch(/^[0-9a-f]{32}$/);
+  expect(attempts[1].install_id).toBe(attempts[0].install_id);
+  expect(attempts.map(({ install_id, ...rest }) => rest)).toEqual([expected, { ...expected, port: 80 }]);
   await page.getByRole('button', { name: 'Daten und Backups' }).click();
   await expect(page.getByText(volumes[0].name, { exact: true })).toBeVisible();
 });
@@ -98,8 +102,15 @@ test('creates only when stopped and confirms the previewed destinations on a pho
   await page.route('**' + restorePath, route => {
     restoreCalls++;
     expect(route.request().postDataJSON()).toEqual({ plan_id: planId, confirmation: 'RESTORE' });
-    return route.fulfill({ json: { volumes: targets } });
+    return route.fulfill({ json: { generation: 'd'.repeat(32), volumes: targets } });
   });
+  let activated = 0;
+  await page.route('**' + base + '/backups/restores/' + 'd'.repeat(32) + '/activate', route => {
+    activated++;
+    return route.fulfill({ json: { generation: 'd'.repeat(32), volumes,
+      safety_backup: { ...backup, id: 'f'.repeat(32), created_utc: '2026-11-27T08:00:00Z' } } });
+  });
+  page.on('dialog', dialog => dialog.accept());
   await openDirector(page);
   await page.getByRole('button', { name: 'Daten und Backups' }).click();
   const save = page.getByRole('button', { name: 'Backup erstellen' });
@@ -121,8 +132,13 @@ test('creates only when stopped and confirms the previewed destinations on a pho
   expect(restoreCalls).toBe(0);
   await page.getByLabel('Zur Bestätigung RESTORE eingeben').fill('RESTORE');
   await restore.click();
-  await expect(page.getByText(/Die Aktivierung erfolgt manuell/)).toBeVisible();
+  await expect(page.getByText(/Der Dienst nutzt noch seine bisherigen Daten/)).toBeVisible();
   expect(restoreCalls).toBe(1);
+  await expect(page.getByRole('heading', { name: 'Wiederhergestellt, noch nicht aktiv' })).toBeVisible();
+  await page.getByRole('button', { name: 'Aktivieren', exact: true }).click();
+  await expect(page.getByText(/Die wiederhergestellten Daten sind jetzt aktiv/)).toBeVisible();
+  expect(activated).toBe(1);
+  await expect(page.getByRole('heading', { name: 'Wiederhergestellt, noch nicht aktiv' })).toHaveCount(0);
 });
 
 test('surfaces missing volumes, checksum failures, expired plans and partial restores', async ({ page }) => {
@@ -161,6 +177,99 @@ test('surfaces missing volumes, checksum failures, expired plans and partial res
     await card.getByLabel('Zur Bestätigung RESTORE eingeben').fill('RESTORE');
     await card.getByRole('button', { name: 'In neue Volumes wiederherstellen' }).click();
     await expect(card.getByText(error, { exact: false })).toBeVisible();
-    await expect(card.getByText(/Die Aktivierung erfolgt manuell/)).toHaveCount(0);
+    await expect(card.getByText(/Der Dienst nutzt noch seine bisherigen Daten/)).toHaveCount(0);
   }
+});
+
+test('uninstalls with or without data and lists what was kept', async ({ page }) => {
+  let services = [{ ...service, state: 'running' }];
+  let leftovers = [];
+  const requests = [];
+  await page.route('**/api/director/list', route => route.fulfill({ json: services }));
+  await page.route('**/api/director/leftovers/list', route => route.fulfill({ json: leftovers }));
+  await page.route('**' + base + '/uninstall', route => {
+    const body = route.request().postDataJSON();
+    requests.push(body);
+    services = [];
+    leftovers = [{ service_id: serviceId, name: 'Testdienst', definition: true, containers: [], volumes: volumes.map(v => v.name) }];
+    return route.fulfill({ json: { id: serviceId, name: 'Testdienst', data: body.data, volumes: volumes.map(v => v.name), containers: [] } });
+  });
+  await page.route('**/api/director/leftovers/' + serviceId + '/delete', route => {
+    leftovers = [];
+    return route.fulfill({ json: { service_id: serviceId, removed: volumes.map(v => v.name) } });
+  });
+  page.on('dialog', dialog => dialog.accept());
+  await openDirector(page);
+  const card = page.getByRole('article', { name: 'Testdienst' });
+  await card.getByText('Deinstallieren', { exact: true }).click();
+  await card.getByLabel('Daten endgültig löschen').check();
+  const remove = card.getByRole('button', { name: 'Deinstallieren und Daten löschen' });
+  await expect(remove).toBeDisabled();
+  await card.getByLabel('Zur Bestätigung „Testdienst“ eingeben').fill('Testdiens');
+  await expect(remove).toBeDisabled();
+  await card.getByLabel(/Daten behalten/).check();
+  await card.getByRole('button', { name: 'Deinstallieren, Daten behalten' }).click();
+  await expect(page.getByText('Testdienst wurde deinstalliert. Seine Daten liegen unter „Zurückgelassene Daten“.')).toBeVisible();
+  expect(requests).toEqual([{ data: 'keep', confirm_name: '' }]);
+  const kept = page.getByRole('region', { name: 'Zurückgelassene Daten' });
+  await expect(kept.getByText('2 Volumes')).toBeVisible();
+  await kept.getByRole('button', { name: 'Endgültig löschen' }).click();
+  await expect(kept).toHaveCount(0);
+});
+
+test('flags tiles without a service and services whose start failed at boot', async ({ page }) => {
+  const gone = { id: 'director-' + 'f'.repeat(32), route: 'alt', name: 'Alter Dienst', description: 'Docker', category: 'Dienste',
+    icon: 'globe', color: 'sage', url: 'http://127.0.0.1:25123', mode: 'embed', label: 'Docker' };
+  let apps = [gone];
+  await page.route('**/api/apps', route => route.fulfill({ json: apps }));
+  await page.route('**/api/apps/*', route => { apps = []; return route.fulfill({ status: 204 }); });
+  await page.route('**/api/director/leftovers/list', route => route.fulfill({ json: [] }));
+  await page.route('**/api/director/list', route => route.fulfill({ json: [
+    { ...service, state: 'created', autostart: true, start_error: 'listen tcp 192.168.1.50:25123: bind: cannot assign requested address' }] }));
+  page.on('dialog', dialog => dialog.accept());
+  await openDirector(page);
+  const card = page.getByRole('article', { name: 'Testdienst' });
+  await expect(card.getByRole('status')).toHaveText('Start fehlgeschlagen');
+  await expect(card.getByText(/cannot assign requested address/)).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Starten' })).toBeVisible();
+  const orphans = page.getByRole('region', { name: 'Kacheln ohne Dienst' });
+  await expect(orphans.getByText('Alter Dienst')).toBeVisible();
+  await orphans.getByRole('button', { name: 'Kachel entfernen' }).click();
+  await expect(orphans).toHaveCount(0);
+});
+
+test('starts Docker from DKHub and switches autostart for DKHub and a service', async ({ page }) => {
+  let docker = 'stopped';
+  let taskEnabled = false;
+  let restartPolicy = 'no';
+  const sent = [];
+  await page.route('**/api/director/host', route => route.fulfill({ json: {
+    platform: 'windows', docker, docker_can_start: docker === 'stopped', autostart: { supported: true, enabled: taskEnabled } } }));
+  await page.route('**/api/director/host/docker/start', route => { docker = 'running'; return route.fulfill({ json: { docker: 'starting' } }); });
+  await page.route('**/api/director/host/autostart', route => {
+    taskEnabled = route.request().postDataJSON().enabled; sent.push(['host', taskEnabled]);
+    return route.fulfill({ json: { supported: true, enabled: taskEnabled } });
+  });
+  await page.route('**/api/director/leftovers/list', route => route.fulfill({ json: [] }));
+  await page.route('**/api/director/list', route => route.fulfill({ json: [{ ...service, state: 'running', autostart: restartPolicy !== 'no' }] }));
+  await page.route('**' + base + '/autostart', route => {
+    restartPolicy = route.request().postDataJSON().enabled ? 'unless-stopped' : 'no'; sent.push(['service', restartPolicy]);
+    return route.fulfill({ json: { ...service, autostart: restartPolicy !== 'no' } });
+  });
+  await openDirector(page);
+  const server = page.getByRole('region', { name: 'Server' });
+  await expect(server.getByText('Docker läuft nicht.', { exact: false })).toBeVisible();
+  await expect(page.getByRole('article', { name: 'Testdienst' })).toHaveCount(0);
+  await server.getByRole('button', { name: 'Docker starten' }).click();
+  await expect(server.getByText('Docker läuft.')).toBeVisible({ timeout: 15000 });
+  const card = page.getByRole('article', { name: 'Testdienst' });
+  await expect(card).toBeVisible();
+  await server.getByLabel(/DKHub nach der Anmeldung automatisch starten/).click();
+  await expect(page.getByText('DKHub startet ab jetzt nach deiner Anmeldung von selbst, auch Docker.')).toBeVisible();
+  await card.getByText('Mehr Optionen').click();
+  const autostart = card.getByLabel(/Mit dem Server starten/);
+  await expect(autostart).not.toBeChecked();
+  await autostart.click();
+  await expect(autostart).toBeChecked();
+  expect(sent).toEqual([['host', true], ['service', 'unless-stopped']]);
 });

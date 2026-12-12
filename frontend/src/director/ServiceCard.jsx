@@ -2,7 +2,7 @@ import React from 'react';
 import { Icon } from '../Icon';
 import { describe, isActive, outdated } from './serviceStatus';
 
-export function ServiceCard({ service, tile, health, favorite, disabled, locked, working, onOpen, onFavorite, onConfigure, onPublish, onRemove, onCheck, onToggle, children }) {
+export function ServiceCard({ service, tile, health, favorite, disabled, locked, working, onOpen, onFavorite, onConfigure, onPublish, onRemove, onCheck, onToggle, onAutostart, children }) {
   const status = describe(service, health);
   const active = isActive(service);
   const stale = outdated(tile, service);
@@ -41,7 +41,9 @@ export function ServiceCard({ service, tile, health, favorite, disabled, locked,
         {primary !== 'start' && primary !== 'stop' && <button type="button" className="button secondary" disabled={off} onClick={() => onToggle(service)}>{toggleLabel}</button>}
         {tile && <button type="button" className="button danger-quiet" disabled={off} onClick={() => onRemove(tile)}>Aus Bibliothek entfernen</button>}
       </div>
-      {(service.fixed_port === false || service.autostart === false) && <p>Älterer Dienst: {service.fixed_port === false ? 'Seine Adresse kann sich bei jedem Start ändern. ' : ''}{service.autostart === false ? 'Er startet nach einem Neustart des Rechners nicht von selbst.' : ''}</p>}
+      <label className="check-line"><input type="checkbox" checked={Boolean(service.autostart)} disabled={off} onChange={event => onAutostart(service, event.target.checked)} />
+        Mit dem Server starten (auch nach einem Neustart, außer du hast ihn hier gestoppt)</label>
+      {service.fixed_port === false && <p>Älterer Dienst: Seine Adresse kann sich bei jedem Start ändern. Neu installieren gibt ihm eine feste Adresse.</p>}
       <dl>
         <dt>Vorlage</dt><dd>{service.image}</dd>
         {service.host_port && <><dt>Adresse</dt><dd>{service.host_ip ? `${service.host_ip}:` : 'Port '}{service.host_port}</dd></>}

@@ -3,6 +3,9 @@ import { defaultTheme } from '../src/themes/palette.js';
 
 test.beforeEach(async ({page}) => {
   await page.route('**/api/director/image', r => r.fulfill({json:{ports:[], volumes:[], env:[], recipe:null}}));
+  // Service cards ask whether an app offers MCP; without an answer the request would reach a real Hub.
+  await page.route('**/api/mcp/*/probe', r => r.fulfill({json:{state:'none', connected:false}}));
+  await page.route('**/api/director/leftovers/list', r => r.fulfill({json:[]}));
   // Never depend on the auth mode of a Hub that happens to run locally.
   await page.route('**/api/auth', r=>r.fulfill({json:{password_required:true}}));
   await page.route('**/api/theme', r => r.fulfill({json:defaultTheme}));
@@ -92,7 +95,9 @@ test('search and install a service through DKDirector', async ({ page }) => {
   await page.route('**/api/director/install', route => {
     // The first attempt sends no port; the image declares two, so the user picks one.
     if (!route.request().postDataJSON().port) return route.fulfill({ json: {port_required:true, ports:[80, 443]} });
-    expect(route.request().postDataJSON()).toEqual({ name:'nginx', image:'nginx:latest', port:80, env:[{key:'INSECURE_COOKIES', value:'1'}] });
+    const { install_id, ...body } = route.request().postDataJSON();
+    expect(install_id).toMatch(/^[0-9a-f]{32}$/);
+    expect(body).toEqual({ name:'nginx', image:'nginx:latest', port:80, env:[{key:'INSECURE_COOKIES', value:'1'}] });
     apps = [{id:'director-aaaa', route:'nginx', name:'nginx', description:'Docker', category:'Dienste', icon:'globe', color:'sage', url:'http://192.168.1.5:31231', mode:'embed', label:'Docker'}];
     return route.fulfill({ status:201, json: {id:'dkhub-' + 'a'.repeat(32), name:'nginx', state:'running'} });
   });
@@ -110,6 +115,18 @@ test('search and install a service through DKDirector', async ({ page }) => {
   await expect(page.getByRole('article', {name:'nginx'}).getByRole('status')).toHaveText('Bereit');
   await page.getByRole('button', {name:'Zurück', exact:true}).click();
   await expect(page.getByRole('heading', {name:'nginx'})).toBeVisible();
+});
+
+test('services always ask for the password, even when tiles need none', async ({ page }) => {
+  let listed = false;
+  await page.route('**/api/auth', route => route.fulfill({ json: { password_required: false, privileged_password_required: true } }));
+  await page.route('**/api/apps', route => route.fulfill({ json: [] }));
+  await page.route('**/api/director/list', route => { listed = true; return route.fulfill({ json: [] }); });
+  await page.goto('/');
+  await page.getByRole('button', {name:'Dienste', exact:true}).click();
+  await expect(page.getByLabel('Admin-Passwort')).toBeVisible();
+  await expect(page.getByText('Gib das Admin-Passwort ein und tippe auf „Aktualisieren“.')).toBeVisible();
+  expect(listed).toBe(false);
 });
 
 test('services load by themselves without a password and can be added to the library and configured', async ({ page }) => {

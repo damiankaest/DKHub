@@ -2,7 +2,19 @@ import React, { useState } from 'react';
 import { Icon } from '../Icon';
 import { SignalArt, SignalMark } from './AssistantArt';
 
+function AppsWelcome({disabled,onSend}) {
+  const choices=['Wie liefen meine letzten Trainings?','Plane mir ein Brust-Workout für heute','Welche Rekorde habe ich?'];
+  return <div className="assistant-welcome">
+    <h3>Frag deine Apps</h3>
+    <p>Ich lese die Daten der verbundenen Apps und schlage etwas vor. Eintragen und Starten machst du selbst.</p>
+    <div className="assistant-starters" aria-label="Vorschläge">{choices.map(prompt=><button key={prompt} onClick={()=>onSend(prompt)} disabled={disabled}>
+      <span className="assistant-choice-icon"><Icon name="link" size={17}/></span><span><strong>{prompt}</strong></span><Icon name="next" size={15}/>
+    </button>)}</div>
+  </div>;
+}
+
 export function AssistantWelcome({mode,apps,activeId,disabled,onSend}) {
+  if (mode==='apps') return <AppsWelcome disabled={disabled} onSend={onSend}/>;
   const active = apps.find(app=>app.id===activeId);
   const first = apps.find(app=>app.mode==='embed') || apps[0];
   const choices = [
@@ -46,6 +58,7 @@ export function AssistantMessage({message,apps,onPick,onExternal,onRetry,disable
     <span className="entry-author">{!own && <SignalMark size={16}/>} {own?'Du':'DK-Assistent'}{message.engine && <small> · {message.engine==='jev'?'Jev':'Jev + OpenAI'}</small>}</span>
     <div className={'entry-body'+(message.error?' entry-error':'')}><p>{message.text}</p>
       {!own && <AppResults ids={message.ids} total={message.total} apps={apps} onPick={onPick} onExternal={onExternal} disabled={disabled}/>}
+      {message.used?.length>0 && <small className="assistant-truncated">Gelesen: {[...new Set(message.used.map(item=>item.app+' · '+item.tool))].join(', ')}</small>}
       {message.retry && <button type="button" className="assistant-more" disabled={disabled} onClick={()=>onRetry(message.retry)}>Erneut versuchen</button>}
     </div>
   </article>;

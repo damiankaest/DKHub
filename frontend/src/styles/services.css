@@ -62,6 +62,9 @@
 .service-config form {display:grid; gap:12px}
 .service-config .service-notice > div {min-width:0; overflow-wrap:anywhere}
 .service-config .check-line {display:flex; align-items:center; gap:10px; min-height:40px}
+.service-card:has(> .service-mcp[open]) {grid-column:1/-1}
+.service-mcp form {display:grid; gap:10px; margin-top:10px}
+.service-mcp summary .official {margin-inline-end:auto}
 .service-log .check-line {display:flex; align-items:center; gap:10px; min-height:36px}
 .compose-import form {display:grid; gap:10px; justify-items:start}
 .compose-import form label {width:100%}

@@ -1,3 +1,4 @@
+import pytest
 import json
 from pathlib import Path
 
@@ -62,7 +63,7 @@ def test_no_auth_mode_keeps_origin_and_host_checks(tmp_path, monkeypatch):
     monkeypatch.setenv("DKHUB_NO_AUTH", "1")
     payload = {"name": "Offen", "url": "https://example.com"}
     lan = TestClient(main.app, base_url="http://192.168.1.10:8000")
-    assert lan.get("/api/auth").json() == {"password_required": False}
+    assert lan.get("/api/auth").json() == {"password_required": False, "privileged_password_required": True}
     assert lan.post("/api/apps", json=payload, headers={"Origin": "http://evil.example"}).status_code == 403
     assert lan.post("/api/apps", json=payload).status_code == 403
     rebound = TestClient(main.app, base_url="http://evil.example")
@@ -176,3 +177,25 @@ def test_category_is_saved_updated_and_preserved_for_older_clients(tmp_path, mon
     assert updated.json()['category'] == 'Medien'
     assert client.get('/api/apps').json()[-1]['category'] == 'Medien'
     assert client.put(f'/api/apps/{app_id}', headers=headers, json={**old_client, 'category':'   '}).status_code == 422
+
+
+@pytest.mark.parametrize("method,path,body", [
+    ("post", "/api/director/install", {"name": "x", "image": "nginx:1"}),
+    ("post", "/api/director/list", None),
+    ("post", "/api/director/services/dkhub-" + "a" * 32 + "/start", None),
+    ("post", "/api/admin/settings", {"openai_key": "sk-attacker"}),
+    ("post", "/api/admin/settings/read", None),
+    ("post", "/api/admin/analyze", {"url": "http://127.0.0.1:8765/"}),
+    ("post", "/api/forge/projects/list", None),
+    ("post", "/api/mcp/dkhub-" + "a" * 32 + "/probe", None),
+])
+def test_no_auth_never_opens_docker_settings_or_forge(monkeypatch, method, path, body):
+    """A device or container in the network can forge Origin and Host; only the password stops it."""
+    monkeypatch.setenv("DKHUB_NO_AUTH", "1")
+    lan = TestClient(main.app, base_url="http://192.168.1.10:8000")
+    forged = {"Origin": "http://192.168.1.10:8000"}
+    monkeypatch.delenv("DKHUB_ADMIN_PASSWORD", raising=False)
+    assert getattr(lan, method)(path, json=body, headers=forged).status_code == 503
+    monkeypatch.setenv("DKHUB_ADMIN_PASSWORD", "admin-test")
+    assert getattr(lan, method)(path, json=body, headers=forged).status_code == 403
+    assert getattr(lan, method)(path, json=body, headers={**forged, "X-DKHub-Admin": "wrong"}).status_code == 403

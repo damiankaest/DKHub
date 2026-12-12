@@ -24,8 +24,9 @@ def linked(path):
     return path.is_symlink() or getattr(path, "is_junction", lambda: False)()
 
 
-def config_paths(root):
-    local = root / "backend" / ".local"
+def config_paths(root, local=None):
+    """Hub files to back up. `local` is the Hub data folder; without it, the layout of a checkout under `root`."""
+    local = Path(local) if local is not None else root / "backend" / ".local"
     return {
         "catalog": Path(os.environ.get("DKHUB_APPS_FILE", local / "apps.json")),
         "seed": root / "backend" / "apps.json",

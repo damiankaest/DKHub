@@ -24,6 +24,8 @@ function proposals(info) {
   };
 }
 
+const newInstallId = () => [...crypto.getRandomValues(new Uint8Array(16))].map(byte => byte.toString(16).padStart(2, '0')).join('');
+
 export function InstallPanel({ locked, onSearch, onInspect, onInstall }) {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState(null);
@@ -36,6 +38,8 @@ export function InstallPanel({ locked, onSearch, onInspect, onInstall }) {
   const [envRows, setEnvRows] = useState([]);
   const [needs, setNeeds] = useState(null);
   const [imported, setImported] = useState(null);
+  // One ID per chosen app: retrying after a timeout finds the service the first attempt created.
+  const [installId, setInstallId] = useState(newInstallId);
   const wanted = useRef('');
   const [pending, setPending] = useState('');
   const [error, setError] = useState('');
@@ -75,7 +79,7 @@ export function InstallPanel({ locked, onSearch, onInspect, onInstall }) {
   }
   function choose(item) {
     setImage(item.name); setName(item.name.split('/').pop()); setTag('latest'); setPort(''); setPortChoices(null); setError('');
-    setVolumeRows([]); setEnvRows(defaultEnv()); setImported(null);
+    setVolumeRows([]); setEnvRows(defaultEnv()); setImported(null); setInstallId(newInstallId());
     lookUp(`${item.name}:latest`);
   }
   // Fields from a pasted compose file come first; the image check only adds what is missing.
@@ -86,7 +90,7 @@ export function InstallPanel({ locked, onSearch, onInspect, onInstall }) {
     setVolumeRows(service.volumes.map((volume, id) => ({ ...volume, id: 700 + id })));
     const rows = service.env.map((entry, id) => ({ ...entry, id: 2000 + id }));
     setEnvRows([...rows, ...defaultEnv().filter(item => !rows.some(row => row.key === item.key))]);
-    setImported(service.notes);
+    setImported(service.notes); setInstallId(newInstallId());
     lookUp(`${service.image}:${service.tag}`);
   }
   function back() {
@@ -98,7 +102,7 @@ export function InstallPanel({ locked, onSearch, onInspect, onInstall }) {
     attempt('install', async () => {
       const volumes = volumePayload(volumeRows);
       const env = envPayload(envRows);
-      const ports = await onInstall({ name, image: `${image}:${tag}`,
+      const ports = await onInstall({ install_id: installId, name, image: `${image}:${tag}`,
         ...(port ? { port: Number(port) } : {}), ...(volumes.length ? { volumes } : {}), ...(env.length ? { env } : {}) });
       if (ports) setPortChoices(ports);
     });

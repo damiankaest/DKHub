@@ -21,6 +21,7 @@ function backupError(err, operation) {
   if (/stop .* before backup|stop the service/i.test(detail)) return 'Stoppe den Dienst und alle Container, die seine Volumes verwenden, bevor du ein Backup erstellst.';
   if (/already exists|another director data|too many pending/i.test(detail)) return `Konflikt bei der Sicherungsaktion. ${detail}`;
   if (err.status === 404) return 'Dieses Backup ist nicht mehr verfügbar. Aktualisiere die Backup-Liste.';
+  if (operation === 'activate') return `Die Aktivierung ist fehlgeschlagen. ${detail}`;
   if (operation === 'restore') return `Der Restore konnte nicht bestätigt werden. Prüfe, ob Ziel-Volumes entstanden sind, bevor du es erneut versuchst. ${detail}`;
   return detail;
 }
@@ -50,6 +51,8 @@ export function BackupPanel({ service, locked, disabled, request, onBusyChange }
   const [confirmation, setConfirmation] = useState('');
   const [expired, setExpired] = useState(false);
   const [restored, setRestored] = useState(null);
+  // Restored volume sets that are not active yet; activation replaces the service's current data.
+  const [inactive, setInactive] = useState([]);
 
   const base = `/api/director/services/${service.id}/backups`;
   const volumes = service.volumes ?? [];
@@ -73,7 +76,22 @@ export function BackupPanel({ service, locked, disabled, request, onBusyChange }
   }
 
   function refresh() {
-    run('Backups werden geladen …', async () => setBackups(await request(base + '/list')));
+    run('Backups werden geladen …', async () => {
+      setBackups(await request(base + '/list'));
+      // Older Directors do not know this list; the backups still work without it.
+      setInactive(await request(base + '/restores/list').catch(() => []));
+    });
+  }
+
+  function activate(generation) {
+    if (!window.confirm('Die aktuellen Daten des Dienstes werden durch die wiederhergestellten ersetzt. DKHub sichert sie vorher in einem neuen Backup. Fortfahren?')) return;
+    setRestored(null);
+    run('Aktuelle Daten werden gesichert und ersetzt …', async () => {
+      const result = await request(`${base}/restores/${generation}/activate`);
+      setBackups(previous => [result.safety_backup, ...(previous ?? [])]);
+      setInactive(previous => previous.filter(item => item.generation !== generation));
+      setMessage({ type: 'success', text: `Die wiederhergestellten Daten sind jetzt aktiv. Die vorherigen Daten liegen im Backup vom ${backupTime(result.safety_backup.created_utc)}. Starte den Dienst, um sie zu nutzen.` });
+    }, 'activate');
   }
 
   function toggle() {
@@ -113,6 +131,8 @@ export function BackupPanel({ service, locked, disabled, request, onBusyChange }
         plan_id: attempt.plan_id, confirmation,
       });
       setRestored(result.volumes);
+      setInactive(previous => [...previous.filter(item => item.generation !== result.generation),
+        { generation: result.generation, volumes: result.volumes }]);
     }, 'restore');
   }
 
@@ -165,8 +185,16 @@ export function BackupPanel({ service, locked, disabled, request, onBusyChange }
         </div>
       </form>}
       {restored && <div className="storage-restore">
-        <Notice type="success">Daten wurden in neue Volumes kopiert. Der Dienst nutzt weiterhin seine bisherigen Volumes. Die Aktivierung erfolgt manuell.</Notice>
+        <Notice type="success">Daten wurden in neue Volumes kopiert. Der Dienst nutzt noch seine bisherigen Daten. Aktiviere die Wiederherstellung unten, wenn der Dienst gestoppt ist.</Notice>
         <VolumeList volumes={restored} />
+      </div>}
+      {inactive.length > 0 && <div className="storage-restore">
+        <h4>Wiederhergestellt, noch nicht aktiv</h4>
+        <p>{stopped ? 'Aktivieren ersetzt die aktuellen Daten. Sie werden vorher gesichert.' : 'Stoppe den Dienst, um eine Wiederherstellung zu aktivieren.'}</p>
+        <ul className="storage-backups">{inactive.map(item => <li key={item.generation}>
+          <small>{item.volumes.length} {item.volumes.length === 1 ? 'Volume' : 'Volumes'}</small>
+          <button type="button" className="button primary" disabled={off || !stopped} onClick={() => activate(item.generation)}>Aktivieren</button>
+        </li>)}</ul>
       </div>}
     </section>
   </div>;

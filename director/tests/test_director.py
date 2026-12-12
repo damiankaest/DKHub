@@ -8,7 +8,7 @@ from urllib.request import urlopen
 import pytest
 from fastapi.testclient import TestClient
 
-from director import main
+from director import main, service_data
 
 client = TestClient(main.app)
 TOKEN = {'X-Director-Token': 'test-token'}
@@ -394,6 +394,19 @@ def test_hub_to_director_real_service(tmp_path, monkeypatch):
         assert restarted['volumes'] == service['volumes']
         engine.helper(originals[0], 'sh', '-ec', 'test "$(cat /data/marker)" = updated', readonly=True)
         assert engine.discover(service_id) == all_volumes
+        # Activation puts the backed-up content into the service's own volumes and keeps the current data as a backup.
+        generation = restored.json()['generation']
+        assert hub.post(base + '/stop', headers=headers).json()['state'] == 'exited'
+        restores = hub.post(base + '/backups/restores/list', headers=headers).json()
+        assert [entry['generation'] for entry in restores] == [generation]
+        activated = hub.post(base + f'/backups/restores/{generation}/activate', headers=headers)
+        assert activated.status_code == 200, activated.text
+        for volume in originals:
+            engine.helper(volume, 'sh', '-ec', 'test "$(cat /data/marker)" = "$1"', 'sh', volume.key, readonly=True)
+        assert engine.discover(service_id) == originals
+        assert len(hub.post(base + '/backups/list', headers=headers).json()) == 2
+        restarted = hub.post(base + '/start', headers=headers).json()
+        assert restarted['state'] == 'running' and restarted['volumes'] == service['volumes']
     finally:
         process.terminate()
         process.wait(timeout=10)
@@ -568,3 +581,97 @@ def test_a_failed_start_brings_the_previous_container_back(monkeypatch):
     assert renames[1] == ('rename', renames[0][2], service_id)
     assert [args[0] for args in calls][-1] == 'start'
     assert client.post(f'/services/{service_id}/config', headers=TOKEN, json={'env': [{'key': 'NEU', 'value': None}]}).status_code == 422
+
+
+@pytest.mark.skipif(os.environ.get('DKDIRECTOR_DOCKER_TEST') != '1', reason='disposable Docker runner required')
+def test_real_repeat_install_uninstall_and_leftovers(tmp_path, monkeypatch):
+    from uuid import uuid4
+    from director.volumes import DockerVolumes
+    monkeypatch.setenv('DKDIRECTOR_TOKEN', 'test-token')
+    monkeypatch.setenv('DKDIRECTOR_BIND_IP', '127.0.0.1')
+    monkeypatch.setenv('DKDIRECTOR_DATA_DIR', str(tmp_path))
+    helper = os.environ.get('DKHUB_TEST_DOCKER_IMAGE', 'alpine:3.22')
+    monkeypatch.setenv('DKDIRECTOR_BACKUP_IMAGE', helper)
+    engine = DockerVolumes(helper)
+    install_id = uuid4().hex
+    service_id = 'dkhub-' + install_id
+    body = {'install_id': install_id, 'name': 'Uninstall', 'image': 'traefik/whoami:v1.10.4', 'port': 80,
+            'volumes': [{'key': 'data', 'target': '/srv/data'}]}
+    try:
+        first = client.post('/services', headers=TOKEN, json=body)
+        assert first.status_code == 201, first.text
+        again = client.post('/services', headers=TOKEN, json=body)
+        assert again.status_code == 201 and again.json()['existing'] and again.json()['host_port'] == first.json()['host_port']
+        assert len(engine.run('ps', '-a', '--filter', f'name=^/{service_id}$', '--format', '{{.Names}}').split()) == 1
+        kept = client.delete(f'/services/{service_id}?data=keep', headers=TOKEN)
+        assert kept.status_code == 200 and kept.json()['volumes'] == [service_id + '.data']
+        assert service_id + '.data' in engine.names()
+        leftover = next(entry for entry in client.get('/leftovers', headers=TOKEN).json() if entry['service_id'] == service_id)
+        assert leftover['volumes'] == [service_id + '.data'] and leftover['definition'] and leftover['name'] == 'Uninstall'
+        assert client.delete(f'/leftovers/{service_id}', headers=TOKEN).status_code == 200
+        assert service_id + '.data' not in engine.names()
+    finally:
+        subprocess.run(['docker', 'rm', '-f', service_id], capture_output=True)
+        subprocess.run(['docker', 'volume', 'rm', service_id + '.data'], capture_output=True)
+
+
+def test_a_stopped_docker_daemon_is_reported_as_unavailable(monkeypatch):
+    # The text the Windows CLI printed on the audit host while Docker Desktop was closed.
+    stderr = ('failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine; '
+              'check if the path is correct and if the daemon is running')
+    monkeypatch.setattr(main.subprocess, 'run', lambda args, **kwargs: main.subprocess.CompletedProcess(args, 1, '', stderr))
+    with pytest.raises(main.HTTPException) as error:
+        main.docker('ps')
+    assert error.value.status_code == 503 and 'Docker Desktop' in error.value.detail
+    monkeypatch.setattr(main.subprocess, 'run', lambda args, **kwargs: main.subprocess.CompletedProcess(args, 1, '', 'No such image'))
+    with pytest.raises(main.HTTPException) as error:
+        main.docker('image', 'inspect', 'x:1')
+    assert error.value.status_code == 502
+
+
+@pytest.mark.skipif(os.environ.get('DKDIRECTOR_DOCKER_TEST') != '1', reason='disposable Docker runner required')
+def test_real_adopt_moves_container_data_into_a_volume(tmp_path, monkeypatch):
+    from uuid import uuid4
+    from director.volumes import DockerVolumes, Volume
+    monkeypatch.setenv('DKDIRECTOR_TOKEN', 'test-token')
+    monkeypatch.setenv('DKDIRECTOR_BIND_IP', '127.0.0.1')
+    monkeypatch.setenv('DKDIRECTOR_DATA_DIR', str(tmp_path))
+    helper = os.environ.get('DKHUB_TEST_DOCKER_IMAGE', 'alpine:3.22')
+    monkeypatch.setenv('DKDIRECTOR_BACKUP_IMAGE', helper)
+    engine = DockerVolumes(helper)
+    service_id = None
+    try:
+        installed = client.post('/services', headers=TOKEN, json={'install_id': uuid4().hex, 'name': 'Adopt',
+                                                                   'image': 'traefik/whoami:v1.10.4', 'port': 80})
+        assert installed.status_code == 201, installed.text
+        service_id = installed.json()['id']
+        for name, text in (('app.db', 'database'), ('app.db-wal', 'wal')):
+            (tmp_path / name).write_text(text, encoding='ascii')
+            subprocess.run(['docker', 'cp', str(tmp_path / name), f'{service_id}:/{name}'], check=True, capture_output=True)
+        subprocess.run(['docker', 'cp', str(tmp_path), f'{service_id}:/uploads'], check=True, capture_output=True)
+        body = {'volumes': [{'key': 'db', 'target': '/data/db', 'sources': ['/app.db', '/app.db-wal', '/app.db-shm']},
+                            {'key': 'uploads', 'target': '/data/uploads', 'sources': ['/uploads']}],
+                'env': [{'key': 'DB_PATH', 'value': '/data/db/app.db'}]}
+        adopted = client.post(f'/services/{service_id}/volumes/adopt', headers=TOKEN, json=body)
+        assert adopted.status_code == 200, adopted.text
+        result = adopted.json()
+        assert result['state'] == 'running' and result['host_port'] == installed.json()['host_port']
+        assert result['previous'].startswith(service_id + '-alt-')
+        assert {v['key'] for v in result['volumes']} == {'db', 'uploads'}
+        db = Volume(service_id, 'db', '/data/db')
+        engine.helper(db, 'sh', '-ec', 'test "$(cat /data/app.db)" = database && test "$(cat /data/app.db-wal)" = wal', readonly=True)
+        engine.helper(Volume(service_id, 'uploads', '/data/uploads'), 'sh', '-ec', 'test "$(cat /data/app.db)" = database', readonly=True)
+        env = json.loads(subprocess.run(['docker', 'inspect', '--format', '{{json .Config.Env}}', service_id],
+                                        check=True, capture_output=True, text=True).stdout)
+        assert 'DB_PATH=/data/db/app.db' in env
+        assert service_data.load_definition(service_id)[1] == [db, Volume(service_id, 'uploads', '/data/uploads')]
+        again = client.post(f'/services/{service_id}/volumes/adopt', headers=TOKEN, json=body)
+        assert again.status_code == 422  # The paths are taken now.
+    finally:
+        if service_id:
+            names = subprocess.run(['docker', 'ps', '-a', '--format', '{{.Names}}'], capture_output=True, text=True).stdout.split()
+            for name in names:
+                if name.startswith(service_id):
+                    subprocess.run(['docker', 'rm', '-f', name], capture_output=True)
+            for key in ('db', 'uploads'):
+                subprocess.run(['docker', 'volume', 'rm', f'{service_id}.{key}'], capture_output=True)

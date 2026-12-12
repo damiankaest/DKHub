@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useAuthRequired } from './auth';
+import { usePrivilegedAuthRequired } from './auth';
 import { transition } from './transition';
 import { ThemeStudio } from './themes/ThemeStudio';
 import { Icon } from './Icon';
@@ -12,7 +12,7 @@ export function AdminSettings({ onClose, appearance, onStartTour }) {
   const [message, setMessage] = useState(null);
   const [busy, setBusy] = useState(false);
   const [page, setPage] = useState('design');
-  const authRequired = useAuthRequired();
+  const authRequired = usePrivilegedAuthRequired();
   useEffect(() => { if (!authRequired) submit('/api/admin/settings/read', {}); }, [authRequired]);
 
   async function submit(path, body, success) {

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { removeApp } from './api';
-import { useAuthRequired } from './auth';
+import { usePrivilegedAuthRequired } from './auth';
 import { transition } from './transition';
 import { Icon } from './Icon';
 import { BackupPanel } from './director/BackupPanel';
@@ -8,6 +8,10 @@ import { ForgePanel } from './forge/ForgePanel';
 import { InstallPanel } from './director/InstallPanel';
 import { LogPanel } from './director/LogPanel';
 import { ConfigPanel } from './director/ConfigPanel';
+import { McpPanel } from './director/McpPanel';
+import { Leftovers } from './director/Leftovers';
+import { HostPanel } from './director/HostPanel';
+import { UninstallPanel } from './director/UninstallPanel';
 import { Notice } from './director/Notice';
 import { ServiceCard } from './director/ServiceCard';
 import { isActive, tileId } from './director/serviceStatus';
@@ -30,6 +34,10 @@ export function Director({ apps, favorites, onFavorite, onConfigure, onOpen, onC
   const [password, setPassword] = useState('');
   const [view, setView] = useState('list');
   const [services, setServices] = useState(null);
+  const [leftovers, setLeftovers] = useState([]);
+  const [host, setHost] = useState(null);
+  const [dockerStarting, setDockerStarting] = useState(false);
+  const [dockerStuck, setDockerStuck] = useState(false);
   const [checks, setChecks] = useState({});
   const [working, setWorking] = useState(null);
   const [backupWorking, setBackupWorking] = useState(false);
@@ -37,7 +45,7 @@ export function Director({ apps, favorites, onFavorite, onConfigure, onOpen, onC
   const [notice, setNotice] = useState(null);
   const [installed, setInstalled] = useState(0);
   const latestCheck = useRef({});
-  const authRequired = useAuthRequired();
+  const authRequired = usePrivilegedAuthRequired();
   const locked = authRequired && !password;
   const busy = loading || Boolean(working) || backupWorking;
 
@@ -53,10 +61,33 @@ export function Director({ apps, favorites, onFavorite, onConfigure, onOpen, onC
   async function refresh() {
     const list = await call('/api/director/list', password);
     setServices(list);
+    // Secondary: a failure here must not hide the service list.
+    call('/api/director/leftovers/list', password).then(setLeftovers, () => setLeftovers([]));
     return list;
+  }
+  async function removed(result) {
+    setNotice({ type: 'success', text: result.data === 'delete'
+      ? `${result.name} wurde deinstalliert, seine Daten wurden gelöscht.`
+      : `${result.name} wurde deinstalliert. Seine Daten liegen unter „Zurückgelassene Daten“.` });
+    window.scrollTo(0, 0);
+    await onCatalogChanged();
+    await refresh().catch(() => {});
+  }
+  function leftover(entry, action) {
+    return act(null, '', async () => {
+      await call(`/api/director/leftovers/${entry.service_id}/${action}`, password);
+      if (action === 'restore') { await onCatalogChanged(); setNotice({ type: 'success', text: `${entry.name} ist wieder in der Dienstliste. Starte ihn, wenn er laufen soll.` }); }
+      await refresh();
+    });
+  }
+  async function loadHost() {
+    try { const status = await call('/api/director/host', password); setHost(status); return status; }
+    catch { setHost(null); return null; }
   }
   async function reload() {
     setLoading(true); setNotice(null);
+    const status = await loadHost();
+    if (status && status.docker !== 'running') { setServices(null); setLoading(false); return; }
     try {
       for (const service of await refresh()) if (service.state === 'running') check(service.id);
     } catch (err) { setNotice({ type: 'error', text: err.message || 'Verbindung fehlgeschlagen.' }); }
@@ -79,7 +110,8 @@ export function Director({ apps, favorites, onFavorite, onConfigure, onOpen, onC
     });
   }
   function remove(tile) {
-    if (!window.confirm(`Kachel „${tile.name}“ aus der Bibliothek entfernen? Der Dienst läuft weiter.`)) return;
+    const running = services?.some(service => tileId(service) === tile.id);
+    if (!window.confirm(running ? `Kachel „${tile.name}“ aus der Bibliothek entfernen? Der Dienst läuft weiter.` : `Kachel „${tile.name}“ entfernen?`)) return;
     act(null, '', async () => { await removeApp(tile.id, password); await onCatalogChanged(); });
   }
   function toggle(service) {
@@ -113,6 +145,37 @@ export function Director({ apps, favorites, onFavorite, onConfigure, onOpen, onC
     catch (err) { setNotice({ type: 'error', text: `${service.name} wurde installiert, die Liste konnte aber nicht geladen werden. ${err.message}` }); }
     return null;
   }
+  // Tiles of services that no longer exist, e.g. removed with docker rm before DKHub could uninstall.
+  const orphanTiles = services ? apps.filter(app => app.id.startsWith('director-') && !services.some(service => tileId(service) === app.id)) : [];
+  async function startDocker(repair = false) {
+    if (repair && !window.confirm('Docker Desktop wird vollständig beendet und neu gestartet. Laufende Dienste stoppen dabei kurz und starten danach wieder, wenn sie Autostart haben. Fortfahren?')) return;
+    setDockerStarting(true); setDockerStuck(false); setNotice(null);
+    try {
+      await call('/api/director/host/docker/start', password, { repair });
+      // Docker Desktop takes a minute or two; ask until the engine answers.
+      for (let attempt = 0; attempt < 60; attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 3000));
+        const status = await loadHost();
+        if (status?.docker === 'running') { setDockerStarting(false); await reload(); return; }
+      }
+      setDockerStuck(true);
+      setNotice({ type: 'error', text: 'Docker antwortet nach drei Minuten noch nicht. Docker Desktop hängt vermutlich; du kannst es reparieren und neu starten.' });
+    } catch (err) { setNotice({ type: 'error', text: err.message }); }
+    setDockerStarting(false);
+  }
+  function hostAutostart(enabled) {
+    act(null, '', async () => {
+      const autostart = await call('/api/director/host/autostart', password, { enabled });
+      setHost(old => ({ ...old, autostart }));
+      setNotice({ type: 'success', text: enabled ? 'DKHub startet ab jetzt nach deiner Anmeldung von selbst, auch Docker.' : 'DKHub startet nicht mehr von selbst.' });
+    });
+  }
+  function serviceAutostart(service, enabled) {
+    act(service.id, enabled ? 'Wird eingestellt …' : 'Wird eingestellt …', async () => {
+      await call(`/api/director/services/${service.id}/autostart`, password, { enabled });
+      await refresh();
+    });
+  }
   function show(next) { transition(() => { setView(next); setNotice(null); }); }
 
   return <section className="director-panel" aria-labelledby="director-title">
@@ -125,6 +188,8 @@ export function Director({ apps, favorites, onFavorite, onConfigure, onOpen, onC
     </div>
     <div hidden={view !== 'list'}>
       {notice && <Notice type={notice.type}>{notice.text}</Notice>}
+      <HostPanel host={host} starting={dockerStarting} locked={locked} disabled={busy || dockerStarting}
+        stuck={dockerStuck} onStartDocker={() => startDocker(false)} onRepairDocker={() => startDocker(true)} onAutostart={hostAutostart} />
       <div className="director-list-head">
         <h2>Meine Dienste</h2>
         <button type="button" className="button quiet" disabled={busy || locked} onClick={reload}>Aktualisieren</button>
@@ -136,16 +201,30 @@ export function Director({ apps, favorites, onFavorite, onConfigure, onOpen, onC
         const tile = apps.find(app => app.id === tileId(service));
         return <ServiceCard key={service.id} service={service} tile={tile} health={checks[service.id]} favorite={Boolean(tile && favorites.includes(tile.id))}
           disabled={busy} locked={locked} working={working?.id === service.id ? working.label : ''}
-          onOpen={onOpen} onFavorite={onFavorite} onConfigure={onConfigure} onPublish={publish} onRemove={remove} onCheck={item => check(item.id)} onToggle={toggle}>
+          onOpen={onOpen} onFavorite={onFavorite} onConfigure={onConfigure} onPublish={publish} onRemove={remove} onCheck={item => check(item.id)} onToggle={toggle}
+          onAutostart={serviceAutostart}>
           <BackupPanel service={service} locked={locked} disabled={busy}
             request={(path, body) => call(path, password, body)} onBusyChange={setBackupWorking} />
           <ConfigPanel service={service} locked={locked} disabled={busy}
             load={id => call(`/api/director/services/${id}/config/read`, password)}
             save={(id, body) => call(`/api/director/services/${id}/config`, password, body)}
             onSaved={async () => { await onCatalogChanged(); await refresh(); check(service.id, 30); }} />
+          <McpPanel service={service} locked={locked} adminCall={path => call(path, password)}
+            privateCall={(path, privatePassword, body) => call(path, privatePassword, body)} />
           <LogPanel service={service} locked={locked} load={id => call(`/api/director/services/${id}/logs`, password)} />
+          <UninstallPanel service={service} locked={locked} disabled={busy}
+            uninstall={(id, body) => call(`/api/director/services/${id}/uninstall`, password, body)} onRemoved={removed} />
         </ServiceCard>;
       })}</div>
+      {orphanTiles.length > 0 && <section className="service-box leftovers" aria-labelledby="orphan-tiles-title">
+        <h2 id="orphan-tiles-title">Kacheln ohne Dienst</h2>
+        <p>Diese Kacheln gehören zu Diensten, die es nicht mehr gibt. Ihre Adresse kann inzwischen zu einer anderen App gehören.</p>
+        <ul className="storage-backups">{orphanTiles.map(tile => <li key={tile.id}>
+          <div><strong>{tile.name}</strong><small>{tile.url}</small></div>
+          <button type="button" className="button danger-quiet" disabled={busy || locked} onClick={() => remove(tile)}>Kachel entfernen</button>
+        </li>)}</ul>
+      </section>}
+      <Leftovers entries={leftovers} disabled={busy || locked} onRestore={entry => leftover(entry, 'restore')} onDelete={entry => leftover(entry, 'delete')} />
     </div>
     {/* Stays mounted so a search survives switching views; a finished installation starts it fresh. */}
     <div hidden={view !== 'add'}><InstallPanel key={installed} locked={locked} onSearch={search} onInspect={inspect} onInstall={install} /></div>

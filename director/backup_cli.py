@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 
 from .backups import config_paths, create_backup, restore_backup
+from .data_paths import REPO, hub_dir
 from .volumes import BackupError, DockerVolumes
 
 
@@ -18,7 +19,9 @@ def confirm(lines):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument("--root", type=Path, default=REPO)
+    parser.add_argument("--hub-data", type=Path, default=None,
+                        help="Hub data folder (default: DKHUB_DATA_DIR/hub, or <root>/backend/.local with --root)")
     parser.add_argument("--helper-image", default="alpine:3.22",
                         help="Trusted local Linux image with sh and tar")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -36,7 +39,8 @@ def main(argv=None):
         command.add_argument("--include-secrets", action="store_true")
     options = parser.parse_args(argv)
     docker = DockerVolumes(options.helper_image)
-    paths = config_paths(options.root)
+    local = options.hub_data or (hub_dir() if options.root.resolve() == REPO else None)
+    paths = config_paths(options.root, local)
     try:
         if options.command == "provision":
             mounts = [item.split("=", 1) for item in options.mounts]

@@ -13,8 +13,11 @@ import subprocess
 import tempfile
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 from uuid import uuid4
+
+from dataclasses import asdict
+from types import SimpleNamespace
 
 from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.responses import JSONResponse
@@ -25,8 +28,18 @@ from .service_data import (MountRequest, backup_router, definition_path, load_de
 from .volumes import BackupError, Volume, validate_mounts
 from .recipes import recipe_for
 from .forge_postgres import Postgres
+from .lifecycle import after_boot, lifecycle_router
+from .host import host_router
 
-app = FastAPI(title="DKDirector", docs_url=None, redoc_url=None, openapi_url=None)
+@asynccontextmanager
+async def lifespan(_app):
+    # Repair a settings change or release that a crash or power cut interrupted (see lifecycle.py).
+    if os.environ.get("DKDIRECTOR_SKIP_RECOVERY") != "1":
+        after_boot(lifecycle.recover_interrupted, lifecycle.start_failed)
+    yield
+
+
+app = FastAPI(title="DKDirector", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 LABEL = "io.dkhub.director=managed"
 FORGE_LABEL = "io.dkhub.forge"
 IMAGE = re.compile(r"^[a-z0-9]+(?:[._/-][a-z0-9]+)*(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})$")
@@ -37,6 +50,9 @@ INSTALL_LOCK = threading.Lock()
 # Stays below the Hub's 320 s request timeout together with the following run.
 PULL_TIMEOUT = 270
 PORT_CONFLICTS = ("port is already allocated", "ports are not available", "address already in use")
+# What the docker CLI prints when no daemon answers (Docker Desktop closed, service stopped).
+DAEMON_DOWN = ("failed to connect to the docker api", "cannot connect to the docker daemon",
+               "is the docker daemon running", "error during connect")
 
 
 def check_token(token: str) -> None:
@@ -53,6 +69,8 @@ def docker(*args: str, timeout: int = 30) -> str:
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise HTTPException(503, "Docker antwortet nicht. Läuft Docker Desktop? Prüfe die Dienstliste, bevor du es erneut versuchst.") from exc
     if result.returncode != 0:
+        if any(text in (result.stderr or "").lower() for text in DAEMON_DOWN):
+            raise HTTPException(503, "Docker läuft nicht. Starte Docker Desktop (Linux: systemctl start docker) und aktualisiere die Liste.")
         error = HTTPException(502, "Docker konnte die Aktion nicht ausführen. Prüfe, ob Docker läuft.")
         error.stderr = result.stderr or ""
         raise error
@@ -118,6 +136,8 @@ def service_view(item: dict) -> dict:
             "container_port": int(port) if port.isdigit() else None,
             "fixed_port": fixed,
             "autostart": (host_config.get("RestartPolicy") or {}).get("Name") in {"always", "unless-stopped"},
+            # Docker sets this when a start failed, e.g. a missing bind address at boot; never after a manual stop.
+            "start_error": (item.get("State") or {}).get("Error") or None,
             "host_port": int(mapped) if mapped and mapped.isdigit() else None,
             "host_ip": binding[0].get("HostIp") if binding else None,
             "volumes": sorted(volumes, key=lambda entry: entry["key"]),
@@ -250,6 +270,9 @@ def start_container(service_id: str, name: str, image: str, port: int, ip: str, 
     rejected: set[int] = set()
     # The lock stops parallel installs from picking the same port.
     with INSTALL_LOCK:
+        if container_exists(service_id):
+            # A repeated request with the same install ID: the first one already created it.
+            return existing_host_port(service_id)
         for _ in range(5):
             # A fixed host port keeps the Hub tile valid across container and Docker restarts.
             host_port = free_port(ip, rejected)
@@ -270,6 +293,13 @@ def start_container(service_id: str, name: str, image: str, port: int, ip: str, 
                 docker("rm", "-f", service_id)
             rejected.add(host_port)
     raise HTTPException(409, "Docker hat mehrere Ports als belegt abgelehnt. Bitte später erneut versuchen.")
+
+
+def existing_host_port(service_id: str) -> int:
+    labels = json.loads(docker("inspect", "--format", "{{json .Config.Labels}}", service_id)) or {}
+    if not str(labels.get("io.dkhub.host-port", "")).isdigit():
+        raise HTTPException(409, f"Dienst-ID {service_id} ist bereits anderweitig belegt.")
+    return int(labels["io.dkhub.host-port"])
 
 
 def probe(ip: str, port: int, path="/") -> int | None:
@@ -295,6 +325,8 @@ class ImageRequest(BaseModel):
 
 
 class InstallRequest(BaseModel):
+    # Chosen by the install form once; a retry after a timeout reuses it and finds the same service.
+    install_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
     name: str = Field(min_length=1, max_length=60)
     image: str = Field(min_length=3, max_length=200)
     port: int | None = Field(default=None, ge=1, le=65535)
@@ -328,10 +360,30 @@ def list_services(x_director_token: str = Header(default="")):
     raw = docker("ps", "-a", "--filter", f"label={LABEL}", "--format", "{{.Names}}")
     services = [inspect_service(name) for name in raw.splitlines() if SERVICE.fullmatch(name)]
     for service in services:
+        backfill_definition(service)
         issue = storage_issue(service)
         if issue:
             service["volume_issue"] = issue
     return services
+
+
+def backfill_definition(service: dict) -> None:
+    """Services installed before every install wrote a definition get one from what Docker reports.
+
+    Only fixed-port services: the definition records the address the library tile points to.
+    DKForge services are described by their project.
+    """
+    if "forge_project" in service or not service.get("fixed_port") or not service.get("host_port"):
+        return
+    if definition_path(service["id"]).exists() or not service.get("container_port"):
+        return
+    try:
+        volumes = [Volume(service["id"], item["key"], item["target"]) for item in service.get("volumes", [])]
+        save_definition(service["id"], service["name"], service["image"], service["container_port"],
+                        service["host_ip"], service["host_port"], volumes,
+                        "unless-stopped" if service.get("autostart") else "no")
+    except (OSError, BackupError, KeyError, TypeError):
+        pass  # The service still works; the next listing tries again.
 
 
 def check_image(image: str) -> None:
@@ -362,12 +414,17 @@ def install(payload: InstallRequest, x_director_token: str = Header(default=""))
     name = payload.name.strip()
     if not name or any(ord(char) < 32 for char in name):
         raise HTTPException(422, "Invalid service name")
-    service_id = f"dkhub-{uuid4().hex}"
+    service_id = f"dkhub-{payload.install_id or uuid4().hex}"
     mounts = [(item.key, item.target) for item in payload.volumes]
     try:
         validate_mounts([Volume(service_id, key, target) for key, target in mounts])
     except BackupError as exc:
         raise HTTPException(422, str(exc)) from exc
+    if payload.install_id and container_exists(service_id):
+        existing = inspect_service(service_id)
+        if existing["image"] != payload.image or "forge_project" in existing:
+            raise HTTPException(409, f"Dienst-ID {service_id} ist bereits anderweitig belegt.")
+        return {**existing, "existing": True}
     ip = binding_ip()
     port = payload.port
     if port is None:
@@ -386,7 +443,7 @@ def install(payload: InstallRequest, x_director_token: str = Header(default=""))
     if len({item.key for item in payload.env}) != len(payload.env):
         raise HTTPException(422, "Each setting may only be given once")
     host_port = run_service(service_id, name, payload.image, port, ip, volumes, [(item.key, item.value) for item in payload.env])
-    if volumes:
+    if load_definition(service_id, required=False) is None:
         try:
             save_definition(service_id, name, payload.image, port, ip, host_port, volumes)
         except OSError as exc:
@@ -420,6 +477,18 @@ def service_health(service_id: str, wait: int = Query(0, ge=0, le=30), x_directo
 
 
 app.include_router(backup_router(check_token, inspect_service))
+
+# Looked up per call, so tests can replace docker() and friends on this module.
+lifecycle = lifecycle_router(SimpleNamespace(
+    check_token=lambda token: check_token(token),
+    docker=lambda *args, **kwargs: docker(*args, **kwargs),
+    inspect_service=lambda service_id: inspect_service(service_id),
+    install_lock=INSTALL_LOCK,
+    port_free=lambda ip, port: port_is_free(ip, port),
+))
+app.include_router(lifecycle)
+app.include_router(host_router(lambda token: check_token(token)))
+
 
 
 SECRET_NAME = re.compile(r"SECRET|PASSWORD|PASSWD|TOKEN|PRIVATE|API_?KEY|_KEY$|_PASS$", re.I)
@@ -490,8 +559,12 @@ def read_config(service_id: str, x_director_token: str = Header(default="")):
             "suggestions": [key for key in suggestions if key not in {"PATH", "HOSTNAME"}]}
 
 
-def recreate(item: dict, env: list, keep_previous: bool) -> str | None:
-    """Replace the container with one using new settings. On any failure the old one comes back."""
+def recreate(item: dict, env: list, keep_previous: bool, extra_volumes=(), start=None) -> str | None:
+    """Replace the container with one using new settings. On any failure the old one comes back.
+
+    `extra_volumes` are mounted in addition to the managed ones; `start` overrides whether the new
+    container keeps running (default: as the old one was).
+    """
     labels = item["Config"]["Labels"]
     service_id = item["Name"].lstrip("/")
     port = labels["io.dkhub.port"]
@@ -501,7 +574,9 @@ def recreate(item: dict, env: list, keep_previous: bool) -> str | None:
     host_port = int(binding["HostPort"]) if binding and binding.get("HostPort") else free_port(ip)
     mounts = [arg for mount in managed_mounts(item) for arg in
               ("--mount", f"type=volume,src={mount['Name']},dst={mount['Destination']},volume-nocopy")]
+    mounts += [arg for volume in extra_volumes for arg in ("--mount", volume.mount())]
     running = item["State"]["Status"] in {"running", "restarting"}
+    start_after = running if start is None else start
     previous = f"{service_id}-alt-{uuid4().hex[:8]}"
     if running:
         docker("stop", "--", service_id, timeout=60)
@@ -519,11 +594,11 @@ def recreate(item: dict, env: list, keep_previous: bool) -> str | None:
             if container_exists(service_id):
                 docker("rm", "-f", service_id)
             docker("rename", previous, service_id)
-        if running:
+        if start_after:
             docker("start", "--", service_id, timeout=60)
         detail = exc.detail if isinstance(exc, HTTPException) else "Die Einstellungen konnten nicht übergeben werden."
         raise HTTPException(getattr(exc, "status_code", 502), f"{detail} Die bisherige Konfiguration läuft weiter.") from exc
-    if not running:
+    if not start_after:
         docker("stop", "--", service_id, timeout=60)
     definition = load_definition(service_id, required=False)
     if definition and (definition[0]["host_ip"], definition[0]["host_port"]) != (ip, host_port):
@@ -559,6 +634,92 @@ def change_config(service_id: str, payload: ConfigRequest, x_director_token: str
     return {**inspect_service(service_id), "previous": previous}
 
 
+SOURCE_PATH = re.compile(r"/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*")
+# SQLite side files: a clean shutdown may remove them, so they are copied only if they still exist.
+SQLITE_SIDECAR = re.compile(r"-(wal|shm|journal)$")
+
+
+class AdoptVolume(BaseModel):
+    key: str = Field(max_length=32)
+    target: str = Field(max_length=255)
+    # Files or folders in the current container whose content moves into this volume.
+    sources: list[str] = Field(min_length=1, max_length=16)
+
+
+class AdoptRequest(BaseModel):
+    volumes: list[AdoptVolume] = Field(min_length=1, max_length=8)
+    # Settings that point the app at the new paths, e.g. DB_PATH. Other settings stay as they are.
+    env: list[EnvRequest] = Field(default_factory=list, max_length=16)
+
+
+@app.post('/services/{service_id}/volumes/adopt')
+def adopt_volumes(service_id: str, payload: AdoptRequest, x_director_token: str = Header(default="")):
+    """Move data from the container's own filesystem into new managed volumes, then recreate with them.
+
+    The old container stays stopped as `<id>-alt-<hex>`: it still holds the original data.
+    """
+    check_token(x_director_token)
+    for spec in payload.volumes:
+        for source in spec.sources:
+            if not SOURCE_PATH.fullmatch(source) or {".", ".."}.intersection(source.split("/")):
+                raise HTTPException(422, f"Ungültiger Quellpfad: {source}")
+    if len({entry.key for entry in payload.env}) != len(payload.env):
+        raise HTTPException(422, "Jede Einstellung darf nur einmal vorkommen.")
+    with service_data_operation(), INSTALL_LOCK:
+        item = container_details(service_id)
+        if (item["Config"].get("Labels") or {}).get(FORGE_LABEL):
+            raise HTTPException(409, "Eigene DKForge-Projekte werden über ihr Projekt konfiguriert.")
+        issue = storage_issue(service_view(item))
+        if issue:
+            raise HTTPException(409, issue)
+        prefix = service_id + "."
+        try:
+            existing = [Volume(service_id, mount["Name"][len(prefix):], mount["Destination"]) for mount in managed_mounts(item)]
+            new = [Volume(service_id, spec.key, spec.target) for spec in payload.volumes]
+            validate_mounts(existing + new)
+        except BackupError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        engine = volume_engine()
+        if engine.names().intersection(volume.name for volume in new):
+            raise HTTPException(409, "Ein Volume mit diesem Schlüssel existiert bereits.")
+        running = item["State"]["Status"] in {"running", "restarting"}
+        if running:
+            docker("stop", "--", service_id, timeout=60)  # Lets databases write everything out first.
+        created, recreating = [], False
+        try:
+            present = {line[2:] for line in docker("diff", service_id).splitlines() if line[:2] in {"A ", "C "}}
+            for spec, volume in zip(payload.volumes, new):
+                engine.create(volume)
+                created.append(volume)
+                for source in spec.sources:
+                    if SQLITE_SIDECAR.search(source) and source not in present:
+                        continue
+                    engine.fill_from_container(volume, service_id, source)
+            env = {**own_env(item), **{entry.key: entry.value for entry in payload.env}}
+            recreating = True  # From here on recreate() puts the old container back by itself.
+            previous = recreate(container_details(service_id), list(env.items()), keep_previous=True,
+                                extra_volumes=new, start=running)
+        except (BackupError, HTTPException) as exc:
+            for volume in created:
+                try:
+                    engine.run("volume", "rm", "--", volume.name)
+                except BackupError:
+                    pass
+            if running and not recreating:
+                docker("start", "--", service_id, timeout=60)
+            detail = exc.detail if isinstance(exc, HTTPException) else str(exc)
+            raise HTTPException(502, f"Die Daten wurden nicht übernommen, der Dienst läuft wie vorher. {detail}") from exc
+        record = load_definition(service_id, required=False)
+        volumes = existing + new
+        if record:
+            write_definition(definition_path(service_id), {**record[0], "volumes": [asdict(v) for v in volumes]}, replace=True)
+        else:
+            service = inspect_service(service_id)
+            save_definition(service_id, service["name"], service["image"], service["container_port"],
+                            service["host_ip"], service["host_port"], volumes)
+    return {**inspect_service(service_id), "previous": previous, "adopted": [volume_view(v) for v in new]}
+
+
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 # Best effort only: apps may print secrets in any form.
 SENSITIVE = re.compile(r"""((?:password|passwd|secret|token|authorization|api[_-]?key|cookie)["']?\s*[=:]\s*["']?(?:bearer\s+)?)[^\s"',;&}]+""", re.I)
@@ -579,6 +740,24 @@ def service_logs(service_id: str, lines: int = Query(300, ge=1, le=1000), x_dire
         raise HTTPException(502, "Das Protokoll konnte nicht gelesen werden.")
     text = SENSITIVE.sub(r"\1***", ANSI.sub("", result.stdout[-200_000:]))
     return {"lines": [line[:2000] for line in text.splitlines()]}
+
+
+class AutostartRequest(BaseModel):
+    enabled: bool
+
+
+@app.post('/services/{service_id}/autostart')
+def change_autostart(service_id: str, payload: AutostartRequest, x_director_token: str = Header(default="")):
+    """Whether Docker starts the service with the server. No recreate: the container and its data stay."""
+    check_token(x_director_token)
+    policy = "unless-stopped" if payload.enabled else "no"
+    with service_data_operation():
+        inspect_service(service_id)  # Only containers managed by DKHub.
+        docker("update", "--restart", policy, "--", service_id)
+        definition = load_definition(service_id, required=False)
+        if definition and definition[0].get("restart_policy") != policy:
+            write_definition(definition_path(service_id), {**definition[0], "restart_policy": policy}, replace=True)
+        return inspect_service(service_id)
 
 
 @app.post('/services/{service_id}/{action}')

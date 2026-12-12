@@ -28,7 +28,10 @@ if __name__ == '__main__':
         os.environ.update(DKHUB_ADMIN_PASSWORD='fixture-admin', DKHUB_AI_ENABLED='1',
                           TYPESAFE_API_KEY='fixture-only', OPENAI_API_KEY='',
                           DKHUB_SETTINGS_FILE=str(Path(tmp)/'settings.json'), DKHUB_APPS_FILE=str(Path(tmp)/'apps.json'),
-                          DKHUB_IMAGE_DIR=str(Path(tmp)/'images'))
+                          DKHUB_IMAGE_DIR=str(Path(tmp)/'images'),
+                          # Never read or watch the state of a Hub that runs on this machine.
+                          DKHUB_DATA_DIR=str(Path(tmp)/'data'), DKHUB_MCP_FILE=str(Path(tmp)/'mcp.json'),
+                          DKFORGE_ROOT=str(Path(tmp)/'forge'))
         import chat_ai
         import main
         chat_ai.post_json = provider

@@ -20,6 +20,8 @@ for (const width of [1360, 360]) {
       notice: 'Die KI konnte keinen gültigen Plan liefern. Du kannst den manuellen Entwurf bearbeiten.' };
     await page.route('**/api/**', route => route.fulfill({ status: 404 }));
     await page.route('**/api/auth', route => route.fulfill({ json: { password_required: false } }));
+  await page.route('**/api/director/leftovers/list', route => route.fulfill({ json: [] }));
+    await page.route('**/api/director/leftovers/list', route => route.fulfill({ json: [] }));
     await page.route('**/api/theme', route => route.fulfill({ json: defaultTheme }));
     await page.route('**/api/apps', route => route.fulfill({ json: [] }));
     await page.route('**/api/director/list', route => route.fulfill({ json: [] }));
@@ -94,6 +96,7 @@ test('controls automatic releases and PostgreSQL backups from a saved project', 
     url: 'http://127.0.0.1:25123', tile_id: 'director-' + id };
   await page.route('**/api/**', route => route.fulfill({ status: 404 }));
   await page.route('**/api/auth', route => route.fulfill({ json: { password_required: false } }));
+  await page.route('**/api/director/leftovers/list', route => route.fulfill({ json: [] }));
   await page.route('**/api/theme', route => route.fulfill({ json: defaultTheme }));
   await page.route('**/api/apps', route => route.fulfill({ json: [] }));
   await page.route('**/api/director/list', route => route.fulfill({ json: [] }));

@@ -113,3 +113,105 @@ def test_logs_require_admin_and_a_service_id(monkeypatch):
     assert client.post('/api/director/services/other/logs', headers=HEADERS).status_code == 404
     assert client.post(f'/api/director/services/{service_id}/logs', headers=HEADERS).json() == {'lines': ['x']}
     assert calls == [f'/services/{service_id}/logs']
+
+
+def test_uninstall_removes_tile_and_token_and_asks_for_the_name_before_deleting_data(tmp_path, monkeypatch):
+    import mcp_assistant
+    monkeypatch.setattr(main, 'CATALOG', tmp_path / 'apps.json')
+    monkeypatch.setenv('DKHUB_MCP_FILE', str(tmp_path / 'mcp.json'))
+    monkeypatch.setenv('DKHUB_ADMIN_PASSWORD', 'secret')
+    monkeypatch.setenv('DKDIRECTOR_BIND_IP', '192.168.1.40')
+    service_id = 'dkhub-' + 'd' * 32
+    other = 'dkhub-' + 'e' * 32
+    calls = []
+
+    def director(path, method='GET', payload=None):
+        calls.append((path, method))
+        if path == '/services':
+            return [{'id': service_id, 'name': 'LiftTrace', 'image': 'lift:1', 'host_port': 25000, 'host_ip': '192.168.1.40'}]
+        return {'id': service_id, 'data': 'keep', 'volumes': [service_id + '.db'], 'containers': [], 'forge_project': None}
+    monkeypatch.setattr(main, 'director_request', director)
+    main.save_service_tile(service_id, 'LiftTrace', 'lift:1', 'http://192.168.1.40:25000')
+    main.save_service_tile(other, 'Other', 'other:1', 'http://192.168.1.40:25001')
+    mcp_assistant.save_store({'profile': '', 'services': {service_id: {'token': 't'}, other: {'token': 'u'}}})
+    path = f'/api/director/services/{service_id}/uninstall'
+    assert client.post(path, json={'data': 'keep'}).status_code == 403
+    response = client.post(path, json={'data': 'delete', 'confirm_name': 'falsch'}, headers=HEADERS)
+    assert response.status_code == 422 and 'LiftTrace' in response.json()['detail']
+    assert (f'/services/{service_id}?data=delete', 'DELETE') not in calls
+    assert client.post(path, json={'data': 'keep'}, headers=HEADERS).status_code == 200
+    assert calls[-1] == (f'/services/{service_id}?data=keep', 'DELETE')
+    assert [app['id'] for app in client.get('/api/apps').json() if app['id'].startswith('director-')] == ['director-' + 'e' * 32]
+    assert list(mcp_assistant.load_store()['services']) == [other]
+    assert client.post(path, json={'data': 'delete', 'confirm_name': 'LiftTrace'}, headers=HEADERS).status_code == 200
+    assert calls[-1] == (f'/services/{service_id}?data=delete', 'DELETE')
+
+
+def test_uninstalled_forge_service_can_be_published_again(tmp_path, monkeypatch):
+    import forge
+    monkeypatch.setenv('DKFORGE_ROOT', str(tmp_path / 'forge'))
+    project = 'f' * 32
+    store = forge.Store(forge.forge_root())
+    store.save({'id': project, 'status': 'ready', 'generated': True, 'service_id': 'dkhub-' + project,
+                'image': f'dkforge/project-{project}:r' + 'a' * 32, 'image_built': True, 'watch': True,
+                'published_image': 'x', 'url': 'http://x', 'tile_id': 'director-' + project})
+    forge.forget_deployment(project)
+    record = store.read(project)
+    assert (record['status'], record['image_built'], record['watch'], record['service_id']) == ('generated', False, False, None)
+    assert record['image'] == f'dkforge/project-{project}:v1'
+    forge.forget_deployment('0' * 32)  # Unknown projects are ignored.
+
+
+def test_leftover_and_restore_routes_require_the_password_and_forward(monkeypatch):
+    monkeypatch.setenv('DKHUB_ADMIN_PASSWORD', 'secret')
+    monkeypatch.setenv('DKHUB_NO_AUTH', '1')
+    calls = []
+    monkeypatch.setattr(main, 'director_request', lambda path, method='GET', payload=None: calls.append((path, method)) or {})
+    service_id = 'dkhub-' + 'a' * 32
+    generation = 'b' * 32
+    routes = [('/api/director/leftovers/list', ('/leftovers', 'GET')),
+              (f'/api/director/leftovers/{service_id}/delete', (f'/leftovers/{service_id}', 'DELETE')),
+              (f'/api/director/services/{service_id}/backups/restores/list', (f'/services/{service_id}/backups/restores', 'GET')),
+              (f'/api/director/services/{service_id}/backups/restores/{generation}/activate',
+               (f'/services/{service_id}/backups/restores/{generation}/activate', 'POST'))]
+    for path, _ in routes:
+        assert client.post(path, headers={'Origin': 'http://testserver'}).status_code == 403
+    assert not calls
+    for path, expected in routes:
+        assert client.post(path, headers=HEADERS).status_code == 200, path
+        assert calls[-1] == expected
+    assert client.post('/api/director/leftovers/other/delete', headers=HEADERS).status_code == 404
+    assert client.post(f'/api/director/leftovers/{service_id}/explode', headers=HEADERS).status_code == 422
+
+
+def test_host_and_autostart_routes_need_the_password_and_forward(monkeypatch):
+    monkeypatch.setenv('DKHUB_ADMIN_PASSWORD', 'secret')
+    monkeypatch.setenv('DKHUB_NO_AUTH', '1')
+    calls = []
+    monkeypatch.setattr(main, 'director_request', lambda path, method='GET', payload=None: calls.append((path, method, payload)) or {})
+    service_id = 'dkhub-' + 'a' * 32
+    routes = [('/api/director/host', None, ('/host', 'GET', None)),
+              ('/api/director/host/docker/start', None, ('/host/docker/start', 'POST', {'repair': False})),
+              ('/api/director/host/docker/start', {'repair': True}, ('/host/docker/start', 'POST', {'repair': True})),
+              ('/api/director/host/autostart', {'enabled': True}, ('/host/autostart', 'POST', {'enabled': True})),
+              (f'/api/director/services/{service_id}/autostart', {'enabled': False},
+               (f'/services/{service_id}/autostart', 'POST', {'enabled': False}))]
+    for path, body, _ in routes:
+        assert client.post(path, json=body, headers={'Origin': 'http://testserver'}).status_code == 403
+    assert not calls
+    for path, body, expected in routes:
+        assert client.post(path, json=body, headers=HEADERS).status_code == 200, path
+        assert calls[-1] == expected
+
+
+def test_adopt_route_needs_the_password_and_forwards(monkeypatch):
+    monkeypatch.setenv('DKHUB_ADMIN_PASSWORD', 'secret')
+    monkeypatch.setenv('DKHUB_NO_AUTH', '1')
+    calls = []
+    monkeypatch.setattr(main, 'director_request', lambda path, method='GET', payload=None: calls.append((path, method, payload)) or {})
+    service_id = 'dkhub-' + 'a' * 32
+    body = {'volumes': [{'key': 'db', 'target': '/data/db', 'sources': ['/app/app.db']}], 'env': [{'key': 'DB_PATH', 'value': '/data/db/app.db'}]}
+    path = f'/api/director/services/{service_id}/volumes/adopt'
+    assert client.post(path, json=body, headers={'Origin': 'http://testserver'}).status_code == 403
+    assert client.post(path, json=body, headers=HEADERS).status_code == 200
+    assert calls == [(f'/services/{service_id}/volumes/adopt', 'POST', body)]

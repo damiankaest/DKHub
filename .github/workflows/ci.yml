@@ -30,7 +30,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install -r requirements.txt pytest httpx
+      - run: pip install -r requirements.txt -c constraints.txt pytest httpx
       - run: python -m pytest -q tests
   start-smoke:
     runs-on: ubuntu-24.04
@@ -59,6 +59,23 @@ jobs:
           curl --fail --silent http://127.0.0.1:8000/ | grep -q 'id="root"'
           curl --fail --silent http://127.0.0.1:8000/demo.html | grep -q 'Demo-App'
           curl --fail --silent http://127.0.0.1:8000/dkhub-demo | grep -q 'id="root"'
+      - name: Restart without internet uses the existing install and build
+        shell: bash
+        run: |
+          export DKHUB_DATA_DIR="$RUNNER_TEMP/dkhub-data"
+          pkill -f 'uvicorn main:app' || true
+          # Unreachable proxies: any pip or npm download would fail the start.
+          HTTP_PROXY=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9 npm_config_proxy=http://127.0.0.1:9             npm_config_https_proxy=http://127.0.0.1:9 PIP_PROXY=http://127.0.0.1:9             ./start.sh > "$RUNNER_TEMP/dkhub-offline.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; cat "$RUNNER_TEMP/dkhub-offline.log"' EXIT
+          for attempt in {1..30}; do
+            if curl --fail --silent http://127.0.0.1:8000/api/apps > /dev/null; then break; fi
+            if ! kill -0 "$pid" 2>/dev/null; then exit 1; fi
+            sleep 1
+          done
+          curl --fail --silent http://127.0.0.1:8000/api/apps > /dev/null
+          ! grep -q 'Installiere Backend' "$RUNNER_TEMP/dkhub-offline.log"
+          ! grep -q 'Baue die Oberfl' "$RUNNER_TEMP/dkhub-offline.log"
   browser:
     runs-on: ubuntu-24.04
     defaults:
@@ -77,7 +94,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install -r ../backend/requirements.txt
+      - run: pip install -r ../backend/requirements.txt -c ../backend/constraints.txt
       - name: Verify Jev chat against FastAPI and Chromium
         run: |
           npm run build
@@ -97,10 +114,23 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install -r backend/requirements.txt pytest httpx
+      - run: pip install -r backend/requirements.txt -c backend/constraints.txt pytest httpx
       - run: docker pull alpine:3.22
       - name: Test DKDirector with disposable Docker container
         env:
           DKDIRECTOR_DOCKER_TEST: '1'
           DKHUB_TEST_DOCKER_IMAGE: 'alpine:3.22'
         run: python -m pytest -q director/tests
+  forge-docker:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r backend/requirements.txt -c backend/constraints.txt pytest httpx
+      - run: docker pull alpine:3.22 && docker pull postgres:16-alpine
+      - name: Build, start, release and roll back DKForge projects with real Docker
+        env:
+          DKFORGE_DOCKER_TEST: '1'
+        run: python -m pytest -q director/tests/test_forge_docker.py

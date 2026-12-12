@@ -4,6 +4,7 @@ from dataclasses import dataclass
 import json
 import re
 import subprocess
+import tarfile
 from uuid import uuid4
 
 
@@ -164,6 +165,74 @@ class DockerVolumes:
         self.require_stopped(volume)
         self.helper(volume, "tar", "-cpf", "-", "-C", "/data", ".",
                     stdout=output, readonly=True)
+
+    def replace_contents(self, source, target):
+        """Make target hold exactly what source holds. Both must be stopped DKHub volumes."""
+        self.verify(source)
+        self.verify(target)
+        self.require_stopped(target)
+        self.run(
+            "run", "--rm", "--pull=never", "--network=none", "--read-only",
+            "--security-opt=no-new-privileges", "--user=0:0",
+            "--mount", source.mount("/from", readonly=True), "--mount", target.mount("/to"),
+            "--entrypoint", "sh", "--", self.helper_image, "-ec",
+            "find /to -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +; cd /from; tar -cpf - . | tar -xpf - -C /to",
+            timeout=3600,
+        )
+
+    def fill_from_container(self, volume, container, source):
+        """Copy a file or folder out of a stopped container into the volume.
+
+        A folder's contents land at the volume root, a file keeps its name. Owners, modes and links
+        travel inside the tar stream; nothing touches the host filesystem.
+        """
+        self.verify(volume)
+        base = source.rstrip("/").rsplit("/", 1)[-1]
+        copy = subprocess.Popen(["docker", "cp", f"{container}:{source}", "-"],
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        helper = subprocess.Popen(
+            ["docker", "run", "--rm", "-i", "--pull=never", "--network=none", "--read-only",
+             "--security-opt=no-new-privileges", "--user=0:0", "--mount", volume.mount("/data"),
+             "--entrypoint", "tar", "--", self.helper_image, "-xpf", "-", "-C", "/data"],
+            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+
+        def relocate(name):
+            name = name.lstrip("./")
+            if name == base:
+                return base
+            return name[len(base) + 1:] if name.startswith(base + "/") else None
+
+        count = 0
+        try:
+            with tarfile.open(fileobj=copy.stdout, mode="r|") as source_tar, \
+                    tarfile.open(fileobj=helper.stdin, mode="w|", format=tarfile.PAX_FORMAT) as target_tar:
+                for member in source_tar:
+                    name = relocate(member.name)
+                    if name is None or (name == base and member.isdir()):
+                        continue  # The folder itself becomes the volume root.
+                    member.name = name
+                    if member.islnk():
+                        member.linkname = relocate(member.linkname) or member.linkname
+                    target_tar.addfile(member, source_tar.extractfile(member) if member.isreg() else None)
+                    count += 1
+        except (tarfile.TarError, OSError) as exc:
+            copy.kill()
+            helper.kill()
+            raise BackupError(f"Copying {source} from {container} failed: {exc}") from exc
+        finally:
+            if helper.stdin and not helper.stdin.closed:
+                helper.stdin.close()
+        copy_error = copy.stderr.read().decode("utf-8", "replace").strip()
+        helper_error = helper.stderr.read().decode("utf-8", "replace").strip()
+        if copy.wait(timeout=3600) or helper.wait(timeout=3600):
+            raise BackupError(f"Copying {source} from {container} failed: {copy_error or helper_error}")
+        if not count:
+            raise BackupError(f"{source} in {container} is empty or missing")
+        return count
+
+    def remove(self, volume):
+        self.verify(volume)
+        self.run("volume", "rm", "--", volume.name)
 
     def import_fresh(self, volume, source):
         self.create(volume, fresh=True)

@@ -10,11 +10,22 @@ Voraussetzungen auf dem Linux-Server: Python 3.12 mit `venv` und `pip`, Node.js 
 ./start.sh
 ```
 
-Das Skript erstellt bei Bedarf `backend/.venv`, installiert die Abhängigkeiten, baut das Frontend und startet das Backend. Beim ersten Start und für fehlende Pakete ist eine Internetverbindung erforderlich. Es kann auch erneut ausgeführt werden und verändert den App-Katalog nicht. Mit **Strg+C** beenden.
+Das Skript erstellt bei Bedarf `backend/.venv`, installiert die Abhängigkeiten (feste Versionen aus `backend/constraints.txt`), baut das Frontend und startet das Backend. Installiert und gebaut wird nur beim ersten Start und wenn sich Abhängigkeiten oder Quellen geändert haben; danach startet DKHub auch ohne Internet. Scheitert eine Aktualisierung, startet es mit dem vorhandenen Stand. `DKHUB_REBUILD=1` erzwingt Installation und Build, `DKHUB_SKIP_INSTALL=1` überspringt beides, `DKHUB_INSTALL_ONLY=1` installiert und baut nur. Mit **Strg+C** beenden.
 
 Auf dem Server `http://localhost:8000` öffnen; auf anderen Geräten im Heimnetz `http://SERVER-IP:8000` verwenden. Der Server muss erreichbar und der Port entsprechend freigegeben sein. Keine Internet-Portfreigabe einrichten. Optional kann der Port mit `DKHUB_PORT=8080 ./start.sh` und der Python-Befehl mit `DKHUB_PYTHON=python3.12 ./start.sh` gewählt werden.
 
 Das Skript richtet sich an Linux und macOS; unter Windows kann es in WSL ausgeführt werden. Für reine Windows-Installationen gelten zunächst die einzelnen Entwicklungsschritte unten.
+
+## Daten und automatischer Start
+
+DKHub speichert Katalog, Bilder, Einstellungen, MCP-Verbindungen, DKForge-Projekte, Dienstdefinitionen und Backups **außerhalb des Projektordners**: unter Windows in `%LOCALAPPDATA%\DKHub`, unter Linux in `~/.local/share/dkhub`, oder in `DKHUB_DATA_DIR`. Darin liegen `hub/` (DKHub) und `director/` (DKDirector). So löschen `git clean -xdf` oder ein neuer Klon keine Daten. Ältere Installationen mit `backend/.local` und `director/.local` werden beim Start einmalig übernommen: Die Dateien werden kopiert und geprüft, danach heißen die alten Ordner `.local-migrated-<Zeit>`. Reicht der Platz nicht oder schlägt die Kopie fehl, arbeitet DKHub mit den alten Ordnern weiter. Vorschau ohne Änderung: `python -m director.migrate_data --dry-run` im Projektordner mit der Python-Umgebung von DKHub. Liegt das Systemlaufwerk knapp an Platz, `DKHUB_DATA_DIR` in der `.env` auf ein anderes Laufwerk setzen.
+
+Automatischer Start:
+
+* **Windows:** In **Dienste → Server** den Schalter „DKHub nach der Anmeldung automatisch starten“ einschalten (oder `.\deploy\windows\install-autostart.ps1`). Das legt die Aufgabe „DKHub“ an: Sie startet nach der Anmeldung DKHub und DKDirector, startet Docker Desktop, falls es nicht läuft, und startet DKHub nach einem Absturz neu. Ausgabe in `<Datenordner>\logs\dkhub.log`. Anhalten mit `install-autostart.ps1 -Stop`, entfernen mit `-Remove`. **Beim Booten ohne Anmeldung startet unter Windows nichts davon**, auch Docker Desktop nicht; dafür automatische Windows-Anmeldung einrichten oder Linux verwenden.
+* **Docker:** Läuft Docker nicht, bietet **Dienste → Server** „Docker starten“ an; hängt Docker Desktop, zusätzlich „Docker reparieren und neu starten“. Fehlt Docker, installiert es `start.ps1` beim Start von Hand mit `winget` (Linux: `start.sh` über get.docker.com mit `sudo`).
+* **Pro Dienst:** „Mit dem Server starten“ unter *Mehr Optionen* legt fest, ob Docker den Dienst nach einem Neustart wieder startet. Über DKHub gestoppte Dienste bleiben gestoppt.
+* **Linux:** systemd-Dienste in [deploy/linux](deploy/linux/README.md). Docker, DKDirector und DKHub starten dort ohne Anmeldung.
 
 ## Entwicklung
 
@@ -83,7 +94,7 @@ Die Motive (Raster, Ringe, Manga, Schnee und Polarlicht) sind lokal enthalten; e
 
 Über **Einstellungen** in der Navigation mit dem serverseitig gesetzten Admin-Passwort anmelden. Unter **KI-Zugänge** können die TypeSafe- und OpenAI-Schlüssel sowie die Modelle eingerichtet werden. Leere Eingabefelder behalten bestehende Schlüssel; die Entfernen-Schaltfläche löscht sie ausdrücklich. Gespeicherte Schlüssel werden nicht an das Frontend zurückgegeben. Die Anmeldung gilt nur solange die Seite geöffnet ist; andere bestehende Verwaltungsformulare fragen weiterhin nach dem Passwort.
 
-Die Schlüssel liegen standardmäßig in `backend/.local/settings.json`, mit Dateirechten `0600` auf unterstützten Systemen. Die Datei enthält die Schlüssel im Klartext: Zugriff auf Server, Sicherungen und Dateisystem entsprechend einschränken. Sie wird nicht ins Git-Repository eingecheckt. `DKHUB_SETTINGS_FILE` kann einen anderen Pfad bestimmen. Gespeicherte Werte haben Vorrang vor Umgebungsvariablen; ausdrücklich entfernte Schlüssel deaktivieren auch einen entsprechenden Umgebungswert. Das Admin-Passwort muss weiterhin vor dem Start gesetzt werden. Über HTTP werden Passwort und Schlüssel im Netzwerk unverschlüsselt übertragen; nutze die Oberfläche für diese Einstellungen nur über einen geschützten Zugriff und gebe sie nicht ins Internet frei.
+Die Schlüssel liegen standardmäßig in `<Datenordner>/hub/settings.json`, mit Dateirechten `0600` auf unterstützten Systemen. Die Datei enthält die Schlüssel im Klartext: Zugriff auf Server, Sicherungen und Dateisystem entsprechend einschränken. Sie wird nicht ins Git-Repository eingecheckt. `DKHUB_SETTINGS_FILE` kann einen anderen Pfad bestimmen. Gespeicherte Werte haben Vorrang vor Umgebungsvariablen; ausdrücklich entfernte Schlüssel deaktivieren auch einen entsprechenden Umgebungswert. Das Admin-Passwort muss weiterhin vor dem Start gesetzt werden. Über HTTP werden Passwort und Schlüssel im Netzwerk unverschlüsselt übertragen; nutze die Oberfläche für diese Einstellungen nur über einen geschützten Zugriff und gebe sie nicht ins Internet frei.
 
 Beim Hinzufügen oder Bearbeiten einer Anwendung können Admins **Mit KI beschreiben** wählen. Dazu zuerst Name, absolute HTTP(S)-URL und Admin-Passwort eingeben; KI und OpenAI-Schlüssel müssen aktiviert sein. DKHub lädt die einzelne Seite serverseitig und sendet den lesbaren HTML-Text an OpenAI. API-Kosten können anfallen. Der Vorschlag für Kurzbeschreibung und ausführliche Suchbeschreibung kann vor dem Speichern bearbeitet werden. Die ausführliche Beschreibung wird im App-Katalog gespeichert, ist für alle Hub-Nutzer lesbar und wird beim KI-Chat an OpenAI übermittelt. Keine vertraulichen Inhalte analysieren oder speichern.
 
@@ -95,7 +106,7 @@ Beim Hinzufügen oder Bearbeiten einer App lässt sich eine Kategorie frei einge
 
 ## Kachelbilder, Kategorien und TV-Modus
 
-Beim Hinzufügen oder Bearbeiten einer App kann optional ein Kachelbild hochgeladen oder entfernt werden (PNG, JPEG oder WebP, höchstens 2 MB). Das Backend speichert die Datei unter `backend/.local/images`; ein anderer Pfad ist mit `DKHUB_IMAGE_DIR` möglich. Katalog und Bilder gemeinsam sichern. Bilder sind im Heimnetz für Hub-Nutzer sichtbar. Entfernte oder ersetzte Bilder bleiben zunächst auf dem Server liegen, da sie auch von anderen Einträgen verwendet werden können; ein Aufräumprozess ist nicht enthalten. Fehlgeschlagene App-Speicherungen können ebenfalls ungenutzte Dateien hinterlassen.
+Beim Hinzufügen oder Bearbeiten einer App kann optional ein Kachelbild hochgeladen oder entfernt werden (PNG, JPEG oder WebP, höchstens 2 MB). Das Backend speichert die Datei unter `<Datenordner>/hub/images`; ein anderer Pfad ist mit `DKHUB_IMAGE_DIR` möglich. Katalog und Bilder gemeinsam sichern. Bilder sind im Heimnetz für Hub-Nutzer sichtbar. Entfernte oder ersetzte Bilder bleiben zunächst auf dem Server liegen, da sie auch von anderen Einträgen verwendet werden können; ein Aufräumprozess ist nicht enthalten. Fehlgeschlagene App-Speicherungen können ebenfalls ungenutzte Dateien hinterlassen.
 
 Mit Bild lädt die Kachel die eingebettete Webseite erst beim Öffnen. Ohne Bild bleibt die Live-Vorschau wie bisher. Die Kategorien erscheinen als horizontale Reihen, die sich per Scrollen, Wischen oder Pfeilschaltflächen bewegen lassen; Suche und Kategorie-Filter gelten weiterhin.
 
@@ -126,7 +137,7 @@ In PowerShell: `$env:DKHUB_ADMIN_PASSWORD = 'DEIN-EIGENES-LANGES-PASSWORT'` und 
 
 In der Bibliothek **App hinzufügen** wählen. Mit **Einbettung testen** wird die eingegebene Adresse vor dem Speichern als echte Vorschau geladen. Wenn der Bereich leer bleibt oder eine Fehlermeldung der Webseite zeigt, kann die Seite Einbettung blockieren; der Browser erlaubt keine verlässliche automatische Erkennung. Anschließend Name und erreichbare HTTP(S)-Adresse angeben und auswählen, ob die Webseite im Hub oder in einem neuen Tab geöffnet werden soll. Manche Webseiten erlauben keine Einbettung. `localhost` bezeichnet auf jedem Gerät dieses Gerät selbst; für andere Clients eine erreichbare Serveradresse angeben. HTTPS-Seiten können HTTP-Inhalte nicht einbetten.
 
-Die mitgelieferten Beispiele stehen in `backend/apps.json`. Beim ersten Speichern wird daraus zusammen mit dem neuen Eintrag `backend/.local/apps.json`; diese Datei enthält danach den aktuellen Katalog und bleibt bei Git-Updates erhalten. Bestehende Einträge in `backend/apps.json` werden beim ersten Speichern übernommen. Danach die aktive Datei `backend/.local/apps.json` sichern. Mit `DKHUB_APPS_FILE` kann ein anderer Speicherort angegeben werden.
+Die mitgelieferten Beispiele stehen in `backend/apps.json`. Beim ersten Speichern wird daraus zusammen mit dem neuen Eintrag `<Datenordner>/hub/apps.json`; diese Datei enthält danach den aktuellen Katalog und bleibt bei Git-Updates erhalten. Bestehende Einträge in `backend/apps.json` werden beim ersten Speichern übernommen. Danach die aktive Datei `<Datenordner>/hub/apps.json` sichern. Mit `DKHUB_APPS_FILE` kann ein anderer Speicherort angegeben werden.
 
 Der Zugriff ist für ein vertrauenswürdiges Heimnetz gedacht: Über HTTP wird das Admin-Passwort im Netzwerk unverschlüsselt übertragen. Für unzuverlässige Netze oder Internetzugriff sind HTTPS und ein geeignetes Sicherheitskonzept nötig. Keine Internet-Portfreigabe einrichten.
 
@@ -141,7 +152,13 @@ cd ../backend && pip install -r requirements.txt pytest httpx && python -m pytes
 
 Unter Windows liest `start.ps1` die Datei `.env` im Hauptverzeichnis (Vorlage: `.env.example`, nicht in Git). Ihre Werte überschreiben gleichnamige Variablen der Sitzung. Unter Linux die Variablen wie gewohnt exportieren.
 
-`DKHUB_NO_AUTH=1` schaltet die Passwortabfrage auf allen Geräten ab. Jeder im Netzwerk kann dann Kacheln ändern, API-Schlüssel setzen und, falls aktiviert, Docker-Container installieren. Nur in einem vertrauenswürdigen Heimnetz verwenden. Die Herkunftsprüfung bleibt aktiv; Verwaltungsaktionen funktionieren dann nur über IP-Adresse, `localhost` oder den Rechnernamen.
+`DKHUB_NO_AUTH=1` schaltet die Passwortabfrage für Kacheln, Reihenfolge, Designs und den KI-Chat ab. **Dienste (Docker), Einstellungen mit API-Schlüsseln, die Seitenanalyse und DKForge verlangen immer das Admin-Passwort**: Die Herkunftsprüfung hält nur Browser auf, jedes andere Gerät oder ein Container im Netz könnte sonst eigene Container auf dem Server starten. Ohne gesetztes `DKHUB_ADMIN_PASSWORD` sind diese Bereiche gesperrt. Die Herkunftsprüfung bleibt aktiv; Verwaltungsaktionen funktionieren nur über IP-Adresse, `localhost` oder den Rechnernamen.
+
+## Assistent mit App-Daten (MCP)
+
+Bietet ein DKDirector-Dienst MCP über HTTP an (zum Beispiel LiftTrace oder NutriTrace mit `MCP_ENABLED=1`), erscheint auf seiner Karte **Assistent (MCP)**. Dort wird ein API-Token der App hinterlegt (Leserecht genügt). Im Assistenten-Modus **Meine Apps** liest ein OpenAI-Modell über diese Werkzeuge. Nur lesende Werkzeuge werden angeboten; Schreiben und Löschen ist noch nicht möglich.
+
+Voraussetzungen: KI aktiviert und OpenAI-Schlüssel unter **Einstellungen → KI-Zugänge**, außerdem `DKHUB_ADMIN_PASSWORD`. Das Passwort wird für Token und App-Daten auch dann verlangt, wenn `DKHUB_NO_AUTH=1` ist (abschaltbar mit `DKHUB_MCP_NO_AUTH=1`). Nachrichten, Profil und gelesene Daten gehen an OpenAI. Token und Profil liegen unverschlüsselt in `<Datenordner>/hub/mcp.json`.
 
 ## DKDirector: einfache Docker-Dienste
 
@@ -166,17 +183,6 @@ Das Startskript erzeugt ein kurzlebiges gemeinsames Token und beendet seinen eig
 
 Die gestarteten App-Ports sind auf der gewählten Netzwerkadresse erreichbar. Die App selbst ist für ihre Anmeldung und den Schutz ihrer Daten verantwortlich. Das Admin-Passwort wird bei HTTP unverschlüsselt übertragen; ausschließlich im vertrauenswürdigen Heimnetz testen. Keine Portweiterleitung ins Internet einrichten.
 
-### Windows mit vorhandenem `start.ps1`
+### Windows
 
-Das eigene PowerShell-Startskript wird nicht verändert. Falls es bereits `backend/.venv` angelegt hat und Docker Desktop läuft, kann DKDirector zunächst separat gestartet werden. In **derselben PowerShell-Sitzung** die Variablen für beide Prozesse setzen und dann den Backendstart im eigenen Skript ausführen:
-
-```powershell
-$env:DKHUB_ADMIN_PASSWORD = 'DEIN-EIGENES-LANGES-PASSWORT'
-$env:DKDIRECTOR_BIND_IP = '192.168.1.50' # eigene, für andere Geräte erreichbare IPv4-Adresse
-$env:DKDIRECTOR_PORT = '8765'
-$env:DKDIRECTOR_TOKEN = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
-Start-Process -FilePath '.\backend\.venv\Scripts\python.exe' -ArgumentList '-m','uvicorn','director.main:app','--host','127.0.0.1','--port','8765'
-.\start.ps1
-```
-
-Bei Windows PowerShell 5.1 kann die Token-Erzeugung abweichen; dann ein sicher zufälliges Token verwenden. Der Director-Prozess muss bei dieser manuellen Variante anschließend selbst beendet werden. Docker Desktop kann je nach Netzwerk-Konfiguration andere Bind-Adressen erfordern; die Erreichbarkeit vom zweiten Gerät ist separat zu testen.
+`start.ps1` liest die `.env` und startet DKDirector selbst, wenn dort `DKHUB_ENABLE_DIRECTOR=1`, `DKDIRECTOR_BIND_IP` (eigene, für andere Geräte erreichbare IPv4-Adresse) und `DKHUB_ADMIN_PASSWORD` stehen. Docker Desktop muss laufen. Für den automatischen Start siehe [Daten und automatischer Start](#daten-und-automatischer-start). `start.ps1` beendet auf den Ports 8000 und 8765 nur frühere DKHub-Prozesse; belegt ein anderes Programm den Port, bricht es mit einer Meldung ab. Docker Desktop kann je nach Netzwerk-Konfiguration andere Bind-Adressen erfordern; die Erreichbarkeit vom zweiten Gerät ist separat zu testen.

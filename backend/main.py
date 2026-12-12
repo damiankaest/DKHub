@@ -20,17 +20,21 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, field_validator
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from admin_auth import authorize, password_required
+from admin_auth import authorize, authorize_privileged, password_required
 from themes import router as themes_router
+from mcp_assistant import build_router as mcp_router
+import mcp_assistant
+import forge
 from chat_ai import ChatRequest, respond
 import settings
 from page_analysis import analyze_page
 from forge import build_router as forge_router
+from data_paths import hub_dir
 
 ROOT = Path(__file__).resolve().parent
-CATALOG = Path(os.environ.get("DKHUB_APPS_FILE", ROOT / ".local" / "apps.json"))
+CATALOG = Path(os.environ.get("DKHUB_APPS_FILE", hub_dir() / "apps.json"))
 SEED = ROOT / "apps.json"
-IMAGE_DIR = Path(os.environ.get("DKHUB_IMAGE_DIR", ROOT / ".local" / "images"))
+IMAGE_DIR = Path(os.environ.get("DKHUB_IMAGE_DIR", hub_dir() / "images"))
 IMAGE_PATTERN = r"^/api/images/[a-f0-9]{64}\.(png|jpg|webp)$"
 CATALOG_LOCK = Lock()
 FRONTEND = ROOT.parent / "frontend" / "dist"
@@ -95,14 +99,16 @@ app.include_router(themes_router)
 
 @app.get("/api/auth")
 def auth_mode():
-    return {"password_required": password_required()}
+    # Docker, settings and DKForge always ask for the password, see admin_auth.authorize_privileged.
+    return {"password_required": password_required(), "privileged_password_required": True}
 
 
 @app.get("/api/apps", response_model=list[AppEntry])
 def list_apps() -> list[AppEntry]:
     try:
         source = CATALOG if CATALOG.exists() else SEED
-        data = json.loads(source.read_text(encoding="utf-8"))
+        # utf-8-sig: a catalog edited with Notepad starts with a byte order mark.
+        data = json.loads(source.read_text(encoding="utf-8-sig"))
         if not isinstance(data, list):
             raise ValueError("Catalog must be a list")
         entries = [AppEntry.model_validate(item) for item in data]
@@ -270,6 +276,7 @@ def remove_app(app_id: str, request: Request, admin_password: str = Header(defau
 
 
 class DirectorRequest(BaseModel):
+    install_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
     name: str = Field(min_length=1, max_length=60)
     image: str = Field(min_length=3, max_length=200)
     port: int | None = Field(default=None, ge=1, le=65535)
@@ -293,7 +300,7 @@ def director_request(path: str, method: str = "GET", payload: dict | None = None
     req = URLRequest(f"http://127.0.0.1:{port}{path}", data=data, method=method,
                      headers={"X-Director-Token": token, "Content-Type": "application/json"})
     try:
-        timeout = 7200 if method == "POST" and "/backups" in path else (320 if method == "POST" else 40)
+        timeout = 7200 if method == "POST" and "/backups" in path else (320 if method == "POST" else 120 if method == "DELETE" else 40)
         if method == "POST" and path.endswith("/postgres/backup"):
             timeout = 650
         with urlopen(req, timeout=timeout) as response:
@@ -316,13 +323,13 @@ def director_request(path: str, method: str = "GET", payload: dict | None = None
 
 @app.post("/api/director/search")
 def director_search(request: Request, q: str, admin_password: str = Header(default="", alias="X-DKHub-Admin")):
-    authorize(request, admin_password)
+    authorize_privileged(request, admin_password)
     return director_request("/search?" + urlencode({"q": q}))
 
 
 @app.post("/api/director/list")
 def director_list(request: Request, admin_password: str = Header(default="", alias="X-DKHub-Admin")):
-    authorize(request, admin_password)
+    authorize_privileged(request, admin_password)
     return director_request("/services")
 
 
@@ -371,13 +378,13 @@ class DirectorImage(BaseModel):
 
 @app.post("/api/director/image")
 def director_image(payload: DirectorImage, request: Request, admin_password: str = Header(default="", alias="X-DKHub-Admin")):
-    authorize(request, admin_password)
+    authorize_privileged(request, admin_password)
     return director_request("/image", "POST", payload.model_dump())
 
 
 @app.post("/api/director/install", status_code=201)
 def director_install(payload: DirectorRequest, request: Request, admin_password: str = Header(default="", alias="X-DKHub-Admin")):
-    authorize(request, admin_password)
+    authorize_privileged(request, admin_password)
     host = director_host()
     result = director_request("/services", "POST", payload.model_dump())
     if isinstance(result, dict) and result.get("port_required"):
@@ -393,7 +400,7 @@ def director_install(payload: DirectorRequest, request: Request, admin_password:
 
 @app.post("/api/director/services/{service_id}/tile", response_model=AppEntry)
 def director_tile(service_id: str, request: Request, admin_password: str = Header(default="", alias="X-DKHub-Admin")):
-    authorize(request, admin_password)
+    authorize_privileged(request, admin_password)
     host = director_host()
     services = director_request("/services")
     service = next((item for item in services if item.get("id") == service_id), None)
@@ -421,7 +428,7 @@ def sync_tile(service: dict) -> None:
 
 @app.post("/api/director/services/{service_id}/health")
 def director_health(service_id: str, request: Request, wait: int = 0, admin_password: str = Header(default="", alias="X-DKHub-Admin")):
-    authorize(request, admin_password)
+    authorize_privileged(request, admin_password)
     if not re.fullmatch(r"dkhub-[a-f0-9]{32}", service_id) or not 0 <= wait <= 30:
         raise HTTPException(404, "Service not found")
     return director_request(f"/services/{service_id}/health?wait={wait}")
@@ -440,26 +447,26 @@ def director_backup_path(service_id: str, backup_id: str | None = None) -> str:
 
 @app.post("/api/director/services/{service_id}/backups/list")
 def director_backups(service_id: str, request: Request, admin_password: str = Header(default="", alias="X-DKHub-Admin")):
-    authorize(request, admin_password)
+    authorize_privileged(request, admin_password)
     return director_request(director_backup_path(service_id))
 
 
 @app.post("/api/director/services/{service_id}/backups", status_code=201)
 def director_create_backup(service_id: str, request: Request, admin_password: str = Header(default="", alias="X-DKHub-Admin")):
-    authorize(request, admin_password)
+    authorize_privileged(request, admin_password)
     return director_request(director_backup_path(service_id), "POST")
 
 
 @app.post("/api/director/services/{service_id}/backups/{backup_id}/restore/preview")
 def director_restore_preview(service_id: str, backup_id: str, request: Request, admin_password: str = Header(default="", alias="X-DKHub-Admin")):
-    authorize(request, admin_password)
+    authorize_privileged(request, admin_password)
     return director_request(director_backup_path(service_id, backup_id) + "/restore/preview", "POST")
 
 
 @app.post("/api/director/services/{service_id}/backups/{backup_id}/restore")
 def director_restore(service_id: str, backup_id: str, payload: DirectorRestoreRequest, request: Request,
                      admin_password: str = Header(default="", alias="X-DKHub-Admin")):
-    authorize(request, admin_password)
+    authorize_privileged(request, admin_password)
     return director_request(director_backup_path(service_id, backup_id) + "/restore", "POST", payload.model_dump())
 
 
@@ -476,14 +483,14 @@ def director_service_path(service_id: str, suffix: str) -> str:
 
 @app.post("/api/director/services/{service_id}/config/read")
 def director_read_config(service_id: str, request: Request, admin_password: str = Header(default="", alias="X-DKHub-Admin")):
-    authorize(request, admin_password)
+    authorize_privileged(request, admin_password)
     return director_request(director_service_path(service_id, "config"))
 
 
 @app.post("/api/director/services/{service_id}/config")
 def director_change_config(service_id: str, payload: DirectorConfig, request: Request,
                            admin_password: str = Header(default="", alias="X-DKHub-Admin")):
-    authorize(request, admin_password)
+    authorize_privileged(request, admin_password)
     result = director_request(director_service_path(service_id, "config"), "POST", payload.model_dump())
     if isinstance(result, dict):
         sync_tile(result)
@@ -492,15 +499,147 @@ def director_change_config(service_id: str, payload: DirectorConfig, request: Re
 
 @app.post("/api/director/services/{service_id}/logs")
 def director_logs(service_id: str, request: Request, admin_password: str = Header(default="", alias="X-DKHub-Admin")):
-    authorize(request, admin_password)
+    authorize_privileged(request, admin_password)
     if not re.fullmatch(r"dkhub-[a-f0-9]{32}", service_id):
         raise HTTPException(404, "Service not found")
     return director_request(f"/services/{service_id}/logs")
 
 
+@app.post("/api/director/services/{service_id}/backups/restores/list")
+def director_restores(service_id: str, request: Request, admin_password: str = Header(default="", alias="X-DKHub-Admin")):
+    authorize_privileged(request, admin_password)
+    return director_request(director_backup_path(service_id) + "/restores")
+
+
+@app.post("/api/director/services/{service_id}/backups/restores/{generation}/activate")
+def director_activate_restore(service_id: str, generation: str, request: Request,
+                              admin_password: str = Header(default="", alias="X-DKHub-Admin")):
+    authorize_privileged(request, admin_password)
+    if not re.fullmatch(r"[a-f0-9]{32}", generation):
+        raise HTTPException(404, "Restore not found")
+    return director_request(director_backup_path(service_id) + f"/restores/{generation}/activate", "POST")
+
+
+class Uninstall(BaseModel):
+    data: Literal["keep", "delete"]
+    # Deleting data asks for the service name, like deleting a repository on GitHub.
+    confirm_name: str = Field(default="", max_length=60)
+
+
+def forget_service(service_id: str, forge_project: str | None) -> None:
+    """After an uninstall: no tile, no MCP token, and a Forge project that can be published again."""
+    app_id = "director-" + service_id[6:]
+    with CATALOG_LOCK:
+        entries = list_apps()
+        if any(item.id == app_id for item in entries):
+            save_catalog([item for item in entries if item.id != app_id])
+    with mcp_assistant.STORE_LOCK:
+        store = mcp_assistant.load_store()
+        if store["services"].pop(service_id, None) is not None:
+            mcp_assistant.save_store(store)
+    if forge_project:
+        forge.forget_deployment(forge_project)
+
+
+@app.post("/api/director/services/{service_id}/uninstall")
+def director_uninstall(service_id: str, payload: Uninstall, request: Request,
+                       admin_password: str = Header(default="", alias="X-DKHub-Admin")):
+    authorize_privileged(request, admin_password)
+    path = director_service_path(service_id, "")[:-1]
+    service = next((item for item in director_request("/services") if item.get("id") == service_id), None)
+    if service is None:
+        raise HTTPException(404, "Service not found")
+    if payload.data == "delete" and payload.confirm_name.strip() != service.get("name"):
+        raise HTTPException(422, f"Gib zum Löschen der Daten den Namen „{service.get('name')}“ ein.")
+    result = director_request(f"{path}?data={payload.data}", "DELETE")
+    try:
+        forget_service(service_id, result.get("forge_project") if isinstance(result, dict) else None)
+    except (OSError, ValueError, HTTPException) as exc:
+        raise HTTPException(500, "Der Dienst wurde entfernt, seine Kachel oder Verbindung aber nicht. Entferne sie in der Bibliothek.") from exc
+    return result
+
+
+@app.post("/api/director/leftovers/list")
+def director_leftovers(request: Request, admin_password: str = Header(default="", alias="X-DKHub-Admin")):
+    authorize_privileged(request, admin_password)
+    return director_request("/leftovers")
+
+
+@app.post("/api/director/leftovers/{service_id}/{action}")
+def director_leftover_action(service_id: str, action: Literal["restore", "delete"], request: Request,
+                             admin_password: str = Header(default="", alias="X-DKHub-Admin")):
+    authorize_privileged(request, admin_password)
+    if not re.fullmatch(r"dkhub-[a-f0-9]{32}", service_id):
+        raise HTTPException(404, "Service not found")
+    if action == "restore":
+        result = director_request(f"/leftovers/{service_id}/restore", "POST")
+        sync_tile(result)
+        return result
+    return director_request(f"/leftovers/{service_id}", "DELETE")
+
+
+class Switch(BaseModel):
+    enabled: bool
+
+
+@app.post("/api/director/host")
+def director_host_status(request: Request, admin_password: str = Header(default="", alias="X-DKHub-Admin")):
+    """Docker installed and running, and whether DKHub starts by itself."""
+    authorize_privileged(request, admin_password)
+    return director_request("/host")
+
+
+class DockerStart(BaseModel):
+    repair: bool = False
+
+
+@app.post("/api/director/host/docker/start")
+def director_start_docker(request: Request, payload: DockerStart | None = None,
+                          admin_password: str = Header(default="", alias="X-DKHub-Admin")):
+    authorize_privileged(request, admin_password)
+    return director_request("/host/docker/start", "POST", {"repair": bool(payload and payload.repair)})
+
+
+@app.post("/api/director/host/autostart")
+def director_host_autostart(payload: Switch, request: Request, admin_password: str = Header(default="", alias="X-DKHub-Admin")):
+    authorize_privileged(request, admin_password)
+    return director_request("/host/autostart", "POST", payload.model_dump())
+
+
+@app.post("/api/director/services/{service_id}/autostart")
+def director_service_autostart(service_id: str, payload: Switch, request: Request,
+                               admin_password: str = Header(default="", alias="X-DKHub-Admin")):
+    authorize_privileged(request, admin_password)
+    return director_request(director_service_path(service_id, "autostart"), "POST", payload.model_dump())
+
+
+class AdoptVolume(BaseModel):
+    key: str = Field(max_length=32)
+    target: str = Field(max_length=255)
+    sources: list[str] = Field(min_length=1, max_length=16)
+
+
+class AdoptEnv(BaseModel):
+    key: str = Field(max_length=128)
+    value: str = Field(max_length=4096)
+
+
+class AdoptRequest(BaseModel):
+    volumes: list[AdoptVolume] = Field(min_length=1, max_length=8)
+    env: list[AdoptEnv] = Field(default_factory=list, max_length=16)
+
+
+@app.post("/api/director/services/{service_id}/volumes/adopt")
+def director_adopt_volumes(service_id: str, payload: AdoptRequest, request: Request,
+                           admin_password: str = Header(default="", alias="X-DKHub-Admin")):
+    """Move a service's data from its container into volumes; the old container stays as a stopped copy."""
+    authorize_privileged(request, admin_password)
+    return director_request(director_service_path(service_id, "volumes/adopt"), "POST", payload.model_dump())
+
+
 @app.post("/api/director/services/{service_id}/{action}")
 def director_action(service_id: str, action: str, request: Request, admin_password: str = Header(default="", alias="X-DKHub-Admin")):
-    authorize(request, admin_password)
+    authorize_privileged(request, admin_password)
     if not re.fullmatch(r"dkhub-[a-f0-9]{32}", service_id) or action not in {"start", "stop"}:
         raise HTTPException(404, "Service not found")
     result = director_request(f"/services/{service_id}/{action}", "POST", {})
@@ -509,6 +648,8 @@ def director_action(service_id: str, action: str, request: Request, admin_passwo
     return result
 
 
+# director_request and list_apps are looked up per call, so tests can replace them.
+app.include_router(mcp_router(lambda *args: director_request(*args), lambda: list_apps()))
 app.include_router(forge_router(lambda *args: director_request(*args),
                                lambda: director_host(), lambda *args: save_service_tile(*args)))
 
@@ -523,13 +664,13 @@ class SettingsUpdate(BaseModel):
 
 @app.post("/api/admin/settings/read")
 def admin_settings(request: Request, admin_password: str = Header(default="", alias="X-DKHub-Admin")):
-    authorize(request, admin_password)
+    authorize_privileged(request, admin_password)
     return settings.status()
 
 
 @app.post("/api/admin/settings")
 def update_settings(payload: SettingsUpdate, request: Request, admin_password: str = Header(default="", alias="X-DKHub-Admin")):
-    authorize(request, admin_password)
+    authorize_privileged(request, admin_password)
     return settings.save_settings(payload.model_dump(exclude_unset=True))
 
 
@@ -540,7 +681,7 @@ class AnalyzeRequest(BaseModel):
 
 @app.post("/api/admin/analyze")
 def analyze(payload: AnalyzeRequest, request: Request, admin_password: str = Header(default="", alias="X-DKHub-Admin")):
-    authorize(request, admin_password)
+    authorize_privileged(request, admin_password)
     return analyze_page(payload.url, payload.name)
 
 

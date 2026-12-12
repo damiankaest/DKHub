@@ -15,6 +15,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
+from .data_paths import director_dir
 from .backups import MANIFEST, create_backup, execute_restore, linked, prepare_restore
 from .volumes import BackupError, DockerVolumes, SERVICE, Volume, validate_mounts
 
@@ -36,7 +37,7 @@ class RestoreConfirmation(BaseModel):
 
 
 def data_dir():
-    return Path(os.environ.get("DKDIRECTOR_DATA_DIR", Path(__file__).parent / ".local"))
+    return Path(os.environ.get("DKDIRECTOR_DATA_DIR") or director_dir())
 
 
 def volume_engine():
@@ -51,12 +52,12 @@ def definition_path(service_id):
     return data_dir() / "services" / f"{service_id}.json"
 
 
-def save_definition(service_id, name, image, port, ip, host_port, volumes):
+def save_definition(service_id, name, image, port, ip, host_port, volumes, restart_policy="unless-stopped"):
     path = definition_path(service_id)
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     record = {"version": 1, "id": service_id, "name": name, "image": image,
               "container_port": port, "host_ip": ip, "host_port": host_port,
-              "restart_policy": "unless-stopped", "volumes": [asdict(volume) for volume in volumes]}
+              "restart_policy": restart_policy, "volumes": [asdict(volume) for volume in volumes]}
     write_definition(path, record)
 
 
@@ -87,7 +88,8 @@ def load_definition(service_id, *, required=True):
     try:
         record = json.loads(path.read_text(encoding="utf-8"))
         volumes = [Volume(**item) for item in record["volumes"]]
-        if (record["version"] != 1 or record["id"] != service_id or not volumes
+        # Services without volumes have a definition too, so every service can be recreated from it.
+        if (record["version"] != 1 or record["id"] != service_id
                 or any(volume.service != service_id or volume.generation for volume in volumes)):
             raise ValueError("Invalid recorded service")
         validate_mounts(volumes)
@@ -206,6 +208,8 @@ def backup_router(check_token, inspect_service):
             if service["state"] not in {"exited", "created", "dead"}:
                 raise HTTPException(409, "Stop the service before creating a volume backup")
             record, volumes = load_definition(service_id)
+            if not volumes:
+                raise HTTPException(409, "This service has no recorded managed volumes")
             if sorted(service.get("volumes", []), key=lambda item: item["key"]) != sorted(
                     (volume_view(v) for v in volumes), key=lambda item: item["key"]):
                 raise HTTPException(409, "Container mounts differ from the stored service definition")
@@ -260,5 +264,73 @@ def backup_router(check_token, inspect_service):
             return {"service_id": service_id, "backup_id": backup_id,
                     "generation": targets[0].generation,
                     "volumes": [volume_view(target) for target in targets]}
+
+    @router.get("/restores")
+    def list_restores(service_id: str):
+        """Restored volume sets that are not active yet, one entry per restore."""
+        backup_dir(service_id)
+        try:
+            restored = [volume for volume in volume_engine().discover(service_id) if volume.generation]
+        except BackupError as exc:
+            raise HTTPException(502, str(exc)) from exc
+        groups = {}
+        for volume in restored:
+            groups.setdefault(volume.generation, []).append(volume_view(volume))
+        return [{"generation": generation, "volumes": sorted(items, key=lambda item: item["key"])}
+                for generation, items in sorted(groups.items())]
+
+    @router.post("/restores/{generation}/activate")
+    def activate_restore(service_id: str, generation: str):
+        """Put restored data into the service's own volumes; mounts and port stay as they are.
+
+        The current data is backed up first. A failure in between leaves that backup to go back to.
+        """
+        folder = backup_dir(service_id)
+        if not ID.fullmatch(generation):
+            raise HTTPException(404, "Restore not found")
+        with service_data_operation():
+            service = inspect_service(service_id)
+            if service["state"] not in {"exited", "created", "dead"}:
+                raise HTTPException(409, "Stoppe den Dienst, bevor wiederhergestellte Daten aktiviert werden.")
+            record, volumes = load_definition(service_id)
+            engine = volume_engine()
+            try:
+                restored = {volume.key: volume for volume in engine.discover(service_id)
+                            if volume.generation == generation}
+            except BackupError as exc:
+                raise HTTPException(502, str(exc)) from exc
+            if not restored:
+                raise HTTPException(404, "Restore not found")
+            if ({key: volume.target for key, volume in restored.items()}
+                    != {volume.key: volume.target for volume in volumes}):
+                raise HTTPException(409, "Die wiederhergestellten Volumes passen nicht zur Dienstdefinition.")
+            if sorted(service.get("volumes", []), key=lambda item: item["key"]) != sorted(
+                    (volume_view(v) for v in volumes), key=lambda item: item["key"]):
+                raise HTTPException(409, "Container mounts differ from the stored service definition")
+            try:
+                folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+                bundle = folder / uuid4().hex
+                create_backup(bundle, docker=engine, service=service_id,
+                              expected_volumes=volumes, service_definition=record)
+                safety = summary(bundle)
+            except (BackupError, OSError) as exc:
+                raise HTTPException(502, f"Die aktuellen Daten konnten nicht gesichert werden. Nichts wurde ersetzt. {exc}") from exc
+            done = []
+            for volume in volumes:
+                try:
+                    engine.replace_contents(restored[volume.key], volume)
+                except BackupError as exc:
+                    raise HTTPException(502, (
+                        f"Aktivierung unvollständig (fertig: {', '.join(done) or 'keines'}). "
+                        f"Die vorherigen Daten liegen im Backup vom {safety['created_utc']}; stelle es wieder her und aktiviere es. {exc}"
+                    )) from exc
+                done.append(volume.key)
+            for volume in restored.values():
+                try:
+                    engine.remove(volume)
+                except BackupError:
+                    pass  # The data is active; a leftover copy only takes space.
+            return {"service_id": service_id, "generation": generation, "safety_backup": safety,
+                    "volumes": [volume_view(volume) for volume in volumes]}
 
     return router
