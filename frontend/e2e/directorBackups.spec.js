@@ -20,6 +20,7 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/api/**', route => route.fulfill({ status: 404 }));
   await page.route('**/api/auth', route => route.fulfill({ json: { password_required: false } }));
   await page.route('**/api/mcp/*/probe', route => route.fulfill({ json: { state: 'none', connected: false } }));
+  await page.route('**/api/accounts/session', route => route.fulfill({ json: { setup_required: false, user: null } }));
   await page.route('**/api/theme', route => route.fulfill({ json: defaultTheme }));
   await page.route('**/api/apps', route => route.fulfill({ json: [] }));
   await page.route('**/api/director/services/*/health?*', route => route.fulfill({ json: { status: 'reachable', http_status: 200 } }));

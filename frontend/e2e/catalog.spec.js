@@ -6,6 +6,7 @@ test.beforeEach(async ({page}) => {
   // Service cards ask whether an app offers MCP; without an answer the request would reach a real Hub.
   await page.route('**/api/mcp/*/probe', r => r.fulfill({json:{state:'none', connected:false}}));
   await page.route('**/api/director/leftovers/list', r => r.fulfill({json:[]}));
+  await page.route('**/api/accounts/session', r => r.fulfill({json:{setup_required:false, user:null}}));
   // Never depend on the auth mode of a Hub that happens to run locally.
   await page.route('**/api/auth', r=>r.fulfill({json:{password_required:true}}));
   await page.route('**/api/theme', r => r.fulfill({json:defaultTheme}));

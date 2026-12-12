@@ -27,6 +27,16 @@ Automatischer Start:
 * **Pro Dienst:** „Mit dem Server starten“ unter *Mehr Optionen* legt fest, ob Docker den Dienst nach einem Neustart wieder startet. Über DKHub gestoppte Dienste bleiben gestoppt.
 * **Linux:** systemd-Dienste in [deploy/linux](deploy/linux/README.md). Docker, DKDirector und DKHub starten dort ohne Anmeldung.
 
+## Personen und Konten
+
+Unter **Konto** in der Navigation legst du beim ersten Mal dein Admin-Konto an (bestätigt mit `DKHUB_ADMIN_PASSWORD` aus der `.env`). Danach lädst du weitere Personen per Link ein (*Person einladen* → Link kopieren, teilen oder per WhatsApp senden). Der Link ist 7 Tage gültig und funktioniert einmal; die eingeladene Person wählt Namen und Passwort selbst.
+
+* **Admin:** verwaltet Dienste, KI-Schlüssel, DKForge und Personen, ohne Passwortabfrage.
+* **Mitglied:** nutzt Bibliothek, Apps und Assistent.
+* Konten der einzelnen Apps (z. B. Mealie, donetick) bleiben in den Apps; Haushalte und geteilte Listen richtet ihr dort ein.
+* Die Anmeldung gilt 90 Tage pro Gerät. Nach fünf falschen Passwörtern in fünf Minuten wartet das Gerät kurz. Das Admin-Passwort aus der `.env` funktioniert weiterhin.
+* Die Sitzung wird im Browser-Speicher von DKHub gehalten, nicht als Cookie: Cookies würden auch an die Apps auf den anderen Ports desselben Rechners gesendet.
+
 ## Entwicklung
 
 Backend wie oben starten (ohne `--host 0.0.0.0` genügt lokal), dann in einem zweiten Terminal:

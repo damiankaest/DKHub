@@ -24,12 +24,38 @@ def local_host(hostname: str) -> bool:
         return False
 
 
+def check_origin(request: Request) -> None:
+    expected = f"{request.url.scheme}://{request.headers.get('host', '')}"
+    if request.headers.get("origin") != expected:
+        raise HTTPException(403, "Invalid origin")
+
+
+def admin_session(request: Request) -> bool:
+    import accounts  # Late: accounts imports modules that import this one.
+    return accounts.is_admin(request)
+
+
+def wrong_password(request: Request, password: str, configured: str) -> bool:
+    """Compare and count failures, so the password cannot be guessed by trying."""
+    import accounts
+    if not password:
+        return True  # No attempt (a page asking before the field is filled); not counted.
+    accounts.throttle(request)
+    if secrets.compare_digest(password.encode(), configured.encode()):
+        return False
+    accounts.failed(request)
+    return True
+
+
 def authorize(request: Request, password: str) -> None:
+    if admin_session(request):
+        check_origin(request)
+        return
     if password_required():
         configured = os.environ.get("DKHUB_ADMIN_PASSWORD", "")
         if not configured:
             raise HTTPException(503, "Admin password not configured")
-        if not secrets.compare_digest(password.encode(), configured.encode()):
+        if wrong_password(request, password, configured):
             raise HTTPException(403, "Incorrect admin password")
     elif not local_host(request.url.hostname or ""):
         raise HTTPException(403, "Open DKHub by IP address or localhost")
@@ -39,11 +65,14 @@ def authorize(request: Request, password: str) -> None:
 
 
 def require_password(request: Request, password: str, missing: str) -> None:
-    """The password is checked even when DKHUB_NO_AUTH=1."""
+    """An admin account or the admin password, even when DKHUB_NO_AUTH=1."""
+    if admin_session(request):
+        check_origin(request)
+        return
     configured = os.environ.get("DKHUB_ADMIN_PASSWORD", "")
     if not configured:
         raise HTTPException(503, missing)
-    if not secrets.compare_digest(password.encode(), configured.encode()):
+    if wrong_password(request, password, configured):
         raise HTTPException(403, "Das Admin-Passwort ist nicht richtig.")
     expected = f"{request.url.scheme}://{request.headers.get('host', '')}"
     if request.headers.get("origin") != expected:
@@ -67,6 +96,15 @@ def authorize_private(request: Request, password: str) -> None:
         return
     require_password(request, password,
                      "Für den Assistenten mit App-Daten setze DKHUB_ADMIN_PASSWORD in der .env und starte DKHub neu.")
+
+
+def authorize_member(request: Request, password: str) -> None:
+    """Any signed-in person (e.g. for the chat), otherwise the same rules as authorize."""
+    import accounts
+    if accounts.session_user(request):
+        check_origin(request)
+        return
+    authorize(request, password)
 
 
 def require_admin(request: Request, password: str = Header(default="", alias="X-DKHub-Admin")) -> None:

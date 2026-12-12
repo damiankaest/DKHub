@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
+import './session';  // First: adds the sign-in token to API requests.
 import { useHubTools } from './assistant/useHubTools';
 import { getApps } from './api';
 import { AppCard } from './AppCard';
@@ -10,6 +11,8 @@ import { HubNav } from './HubNav';
 import { Icon } from './Icon';
 import { AddApp } from './AddApp';
 import { AdminSettings } from './AdminSettings';
+import { AccountPanel } from './AccountPanel';
+import { InviteAccept } from './InviteAccept';
 import { RemoveApp } from './RemoveApp';
 import { Director } from './Director';
 import { ReorderApps } from './ReorderApps';
@@ -25,6 +28,13 @@ import './styles.css';
 function App() {
   const appearance = useAppearance();
   const [apps,setApps] = useState([]);
+  // An invitation link: /?einladung=<token>
+  const [inviteToken,setInviteToken] = useState(()=>new URLSearchParams(location.search).get('einladung'));
+  function closeInvite() {
+    const url = new URL(location.href); url.searchParams.delete('einladung');
+    history.replaceState(history.state, '', url.pathname + url.search + url.hash);
+    setInviteToken(null);
+  }
   const [status,setStatus] = useState('loading');
   const [attempt,setAttempt] = useState(0);
   const [openIds,setOpenIds] = useState([]);
@@ -209,6 +219,8 @@ function App() {
     <a className="skip-link" href="#content">Zum Inhalt</a>
     <HubNav apps={apps} favorites={favorites} recent={recent} selected={selected} panel={section} onPanel={show} onHome={goHome} tvMode={tv} onTv={toggleTV} onOpen={app=>launch(app)} onChat={()=>transition(openChat)} chatOpen={chat} theme={appearance.visible} inLibrary={inLibrary}/>
     <main id="content" tabIndex={-1} className={viewer?'main viewer-main':'main'}>
+      {inviteToken && <InviteAccept token={inviteToken} onDone={closeInvite}/>}
+      {section==='account' && !inviteToken && <AccountPanel onClose={closePanel}/>}
       {section==='admin' && <AdminSettings onClose={closePanel} appearance={appearance} onStartTour={startTour}/>}
       {section==='sort' && <ReorderApps apps={apps} onCancel={closePanel} onSaved={ordered=>transition(()=>{setApps(ordered);setPanel(null);resetFilter();})}/>}
       {section==='director' && <Director apps={apps} favorites={favorites} onFavorite={favorite} onConfigure={app=>show('edit',app,'director')} onOpen={app=>launch(app,document.activeElement?.closest('.service-card'))} onClose={closePanel} onCatalogChanged={async()=>setApps(await getApps())}/>}
@@ -216,7 +228,7 @@ function App() {
       {section==='remove' && <RemoveApp app={panel.app} onCancel={closePanel} onRemoved={id=>transition(()=>onRemove(id))}/>}
       {viewer && (openIds.length>1 || selected.mode==='external') && <div className="viewer-toolbar">{viewerActions}</div>}
       {viewer && selected.mode==='external' && <div className="catalog-state"><Icon name="external"/><h2>{selected.name}</h2><p>Diese Anwendung öffnet in einem eigenen Tab.</p><a className="button primary" href={selected.url} onClick={()=>openApp(selected)} target="_blank" rel="noopener noreferrer">Im neuen Tab öffnen</a></div>}
-      <div className={'catalog'+(viewer?' in-app':'')} hidden={!!section || (viewer && selected.mode==='external')}>
+      <div className={'catalog'+(viewer?' in-app':'')} hidden={!!section || Boolean(inviteToken) || (viewer && selected.mode==='external')}>
         {!viewer && <div ref={catalogHeading} tabIndex={-1}>
           {tv && <div className="tv-tools"><span><Icon name="tv" size={18}/> TV-Modus</span><button className="button quiet tv-exit" onKeyDown={e=>{if(e.key==='ArrowDown'){e.preventDefault();focusTile();}}} onClick={toggleTV}>TV-Modus beenden</button></div>}
           <CatalogTools count={apps.length} categories={categories} category={currentCategory} setCategory={soft(setCategory)} query={query} setQuery={setQuery} choosing={choosing} onBack={()=>transition(()=>setChoosing(false))} onAdd={()=>show('add')} scope={scope} setScope={soft(setScope)} favoriteCount={apps.filter(a=>favorites.includes(a.id)).length} status={status}/>

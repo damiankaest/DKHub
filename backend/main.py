@@ -20,7 +20,8 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, field_validator
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from admin_auth import authorize, authorize_privileged, password_required
+from admin_auth import authorize, authorize_member, authorize_privileged, password_required
+import accounts
 from themes import router as themes_router
 from mcp_assistant import build_router as mcp_router
 import mcp_assistant
@@ -95,12 +96,15 @@ def save_catalog(entries: list[AppEntry]) -> None:
 
 app = FastAPI(title="DKHub API", docs_url=None, redoc_url=None, openapi_url=None)
 app.include_router(themes_router)
+app.include_router(accounts.build_router())
 
 
 @app.get("/api/auth")
-def auth_mode():
+def auth_mode(request: Request):
     # Docker, settings and DKForge always ask for the password, see admin_auth.authorize_privileged.
-    return {"password_required": password_required(), "privileged_password_required": True}
+    # A signed-in admin needs no password field at all.
+    admin = accounts.is_admin(request)
+    return {"password_required": password_required() and not admin, "privileged_password_required": not admin}
 
 
 @app.get("/api/apps", response_model=list[AppEntry])
@@ -708,7 +712,7 @@ def analyze(payload: AnalyzeRequest, request: Request, admin_password: str = Hea
 
 @app.post("/api/chat/ai")
 def chat_ai(payload: ChatRequest, request: Request, admin_password: str = Header(default="", alias="X-DKHub-Admin")):
-    authorize(request, admin_password)
+    authorize_member(request, admin_password)
     return respond(payload, list_apps)
 
 

@@ -10,6 +10,7 @@ export async function mockCatalog({page}) {
   await page.route('**/api/apps',r=>r.fulfill({json:catalog}));
   await page.route('**/api/theme',r=>r.fulfill({json:defaultTheme}));
   await page.route('**/api/director/leftovers/list',r=>r.fulfill({json:[]}));
+  await page.route('**/api/accounts/session',r=>r.fulfill({json:{setup_required:false,user:null}}));
 }
 export const toggle=page=>page.getByRole('button',{name:'DKHub Chat öffnen',exact:true});
 export const log=page=>page.getByRole('log',{name:'Chatverlauf'});

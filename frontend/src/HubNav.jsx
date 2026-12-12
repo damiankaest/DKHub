@@ -2,9 +2,11 @@ import React, { useEffect, useRef, useState } from 'react';
 import { BrandMark, Icon } from './Icon';
 import { QuickLinks } from './QuickLinks';
 import { ThemeArt } from './themes/ThemeArt';
+import { useSession } from './session';
 
 export function HubNav({ apps, favorites, recent, selected, panel, tvMode, onTv, onOpen, onPanel, onHome, onChat, chatOpen, theme, inLibrary }) {
   const [collapsed, setCollapsed] = useState(false);
+  const { user } = useSession();
   const [menu, setMenu] = useState(false);
   const opener = useRef(null);
   const drawer = useRef(null);
@@ -27,7 +29,8 @@ export function HubNav({ apps, favorites, recent, selected, panel, tvMode, onTv,
     <div className="rail-section"><div className="nav-heading">Verwaltung</div>
       {link('Dienste','server',()=>onPanel('director'),panel==='director',false,'services')}
       {link('Sortieren','sort',()=>onPanel('sort'),panel==='sort',apps.length<2)}
-      {link('Einstellungen','settings',()=>onPanel('admin'),panel==='admin',false,'settings')}</div>
+      {link('Einstellungen','settings',()=>onPanel('admin'),panel==='admin',false,'settings')}
+      {link(user ? user.name : 'Konto','key',()=>onPanel('account'),panel==='account',false,'account')}</div>
   </>;
   return <>
     <aside className={'sidebar' + (collapsed ? ' compact' : '')}>
