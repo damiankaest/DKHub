@@ -78,3 +78,38 @@ test('an invited person picks a name and lands signed in', async ({ page }) => {
   await page.getByRole('button', { name: 'Navigation öffnen' }).click();
   await expect(page.getByRole('button', { name: 'Lena', exact: true }).first()).toBeVisible();
 });
+
+test('favorites follow the signed-in person and never land in the browser', async ({ page }) => {
+  const saved = [];
+  await page.addInitScript(() => {
+    localStorage.setItem('dkhub-session', 'tok-lena');
+    localStorage.setItem('dkhub-favorites', JSON.stringify(['music']));  // A guest's list on this device.
+  });
+  await page.route('**/api/accounts/session', route => route.fulfill({ json: { setup_required: false, user: { id: 'u2', name: 'Lena', role: 'member' } } }));
+  await page.route('**/api/accounts/favorites', route => {
+    if (route.request().method() === 'PUT') { saved.push(route.request().postDataJSON().ids); return route.fulfill({ json: { ids: saved.at(-1), stored: true } }); }
+    return route.fulfill({ json: { ids: ['garden'], stored: true } });
+  });
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'DKGarden aus Favoriten entfernen' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Musikarchiv zu Favoriten hinzufügen' })).toBeVisible();
+  await page.getByRole('button', { name: 'DKCoach zu Favoriten hinzufügen' }).click();
+  await expect.poll(() => saved).toEqual([['garden', 'coach']]);
+  expect(await page.evaluate(() => localStorage.getItem('dkhub-favorites'))).toBe('["music"]');
+});
+
+test('the first sign-in takes over the favorites this browser had', async ({ page }) => {
+  const saved = [];
+  await page.addInitScript(() => {
+    localStorage.setItem('dkhub-session', 'tok-new');
+    localStorage.setItem('dkhub-favorites', JSON.stringify(['coach']));
+  });
+  await page.route('**/api/accounts/session', route => route.fulfill({ json: { setup_required: false, user: { id: 'u3', name: 'Neu', role: 'member' } } }));
+  await page.route('**/api/accounts/favorites', route => {
+    if (route.request().method() === 'PUT') { saved.push(route.request().postDataJSON().ids); return route.fulfill({ json: { ids: saved.at(-1), stored: true } }); }
+    return route.fulfill({ json: { ids: [], stored: false } });
+  });
+  await page.goto('/');
+  await expect.poll(() => saved).toEqual([['coach']]);
+  await expect(page.getByRole('button', { name: 'DKCoach aus Favoriten entfernen' })).toBeVisible();
+});

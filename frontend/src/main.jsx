@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
-import './session';  // First: adds the sign-in token to API requests.
+import { accountRequest, useSession } from './session';  // First: adds the sign-in token to API requests.
 import { useHubTools } from './assistant/useHubTools';
 import { getApps } from './api';
 import { AppCard } from './AppCard';
@@ -48,6 +48,25 @@ function App() {
   const [category,setCategory] = useState('');
   const [scope,setScope] = useState('all');
   const [favorites,setFavorites] = useState(()=>loadIds('dkhub-favorites'));
+  const userId = useSession().user?.id;
+  // Signed in: favorites belong to the person (all devices). Signed out: to this browser.
+  useEffect(()=>{
+    if(!userId){setFavorites(loadIds('dkhub-favorites'));return;}
+    let current=true;
+    accountRequest('/api/accounts/favorites',undefined,'GET').then(async data=>{
+      let ids=data.ids;
+      // First sign-in on this account: take over what this browser had starred.
+      if(!data.stored){ids=loadIds('dkhub-favorites');if(ids.length)await accountRequest('/api/accounts/favorites',{ids},'PUT');}
+      if(current)setFavorites(ids);
+    }).catch(()=>{});
+    return ()=>{current=false;};
+  },[userId]);
+  // Saved on change only, never by an effect: signing out must not copy a person's list into this browser.
+  function storeFavorites(ids) {
+    setFavorites(ids);
+    if(userId) accountRequest('/api/accounts/favorites',{ids},'PUT').catch(()=>{});
+    else saveIds('dkhub-favorites',ids);
+  }
   const [recent,setRecent] = useState(()=>loadIds('dkhub-recent'));
   const routed = useRef(false);
   const cards = useRef(null);
@@ -69,7 +88,6 @@ function App() {
     byCategory.get(a.category).push(a);
     if (viewer ? openIds.includes(a.id) : matches(a)) visibleIds.add(a.id);
   }
-  useEffect(()=>saveIds('dkhub-favorites',favorites),[favorites]);
   useEffect(()=>saveIds('dkhub-recent',recent),[recent]);
   useEffect(()=>{
     const abort = new AbortController();
@@ -151,7 +169,7 @@ function App() {
     leavePanel();
   }
   function onRemove(id) {
-    setApps(list=>list.filter(a=>a.id!==id));setFavorites(ids=>ids.filter(i=>i!==id));setRecent(ids=>ids.filter(i=>i!==id));
+    setApps(list=>list.filter(a=>a.id!==id));storeFavorites(favorites.filter(i=>i!==id));setRecent(ids=>ids.filter(i=>i!==id));
     if(openIds.includes(id))closeApp(id);
     setPanel(null);
   }
@@ -166,7 +184,7 @@ function App() {
       });
     }
   }
-  function favorite(id) {setFavorites(ids=>toggleFavorite(ids,id));}
+  function favorite(id) {storeFavorites(toggleFavorite(favorites,id));}
   function openChat() {
     if(chat) {closeChat();return;}
     lastChatTrigger.current=document.activeElement;setChat(true);

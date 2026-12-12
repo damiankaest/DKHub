@@ -100,3 +100,18 @@ def test_signed_in_members_may_chat(owner, monkeypatch):
     response = client.post("/api/chat/ai", headers={**ORIGIN, "X-DKHub-Session": joined["token"]}, json={"message": "Hallo"})
     assert response.status_code == 503  # Past authorization: the AI is just not configured in tests.
     assert client.post("/api/chat/ai", headers=ORIGIN, json={"message": "Hallo"}).status_code == 403
+
+
+def test_favorites_belong_to_each_person(owner):
+    assert client.get("/api/accounts/favorites", headers=owner).json() == {"ids": [], "stored": False}
+    assert client.put("/api/accounts/favorites", headers=owner, json={"ids": ["mealie", "donetick", "mealie"]}).json()["ids"] == ["mealie", "donetick"]
+    invite = client.post("/api/accounts/invites", headers=owner, json={}).json()
+    joined = client.post(f"/api/accounts/invites/{invite['token']}/accept", headers=ORIGIN,
+                         json={"name": "Lena", "password": "noch-ein-passwort"}).json()
+    lena = {**ORIGIN, "X-DKHub-Session": joined["token"]}
+    assert client.get("/api/accounts/favorites", headers=lena).json() == {"ids": [], "stored": False}
+    client.put("/api/accounts/favorites", headers=lena, json={"ids": ["nutritrace"]})
+    assert client.get("/api/accounts/favorites", headers=owner).json() == {"ids": ["mealie", "donetick"], "stored": True}
+    assert client.get("/api/accounts/favorites").status_code == 401
+    assert client.put("/api/accounts/favorites", headers={**lena, "Origin": "http://evil.example"}, json={"ids": []}).status_code == 403
+    assert client.put("/api/accounts/favorites", headers=lena, json={"ids": ["../etc"]}).status_code == 422

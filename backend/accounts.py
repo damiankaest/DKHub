@@ -162,6 +162,10 @@ class RoleChange(BaseModel):
     role: Literal["admin", "member"]
 
 
+class Favorites(BaseModel):
+    ids: list[str] = Field(max_length=50)
+
+
 class PasswordChange(BaseModel):
     current: str = Field(max_length=200)
     new: str = Field(min_length=8, max_length=200)
@@ -251,6 +255,26 @@ def build_router() -> APIRouter:
                                 if value.get("user") != user["id"] or key == current}
             save(data)
         return {"user": public(stored)}
+
+    @router.get("/favorites")
+    def favorites(request: Request):
+        """This person's favorite apps, the same on every device. `stored` is false until first saved."""
+        user = require_user(request)
+        return {"ids": list(user.get("favorites", [])), "stored": "favorites" in user}
+
+    @router.put("/favorites")
+    def save_favorites(payload: Favorites, request: Request):
+        user = require_user(request)
+        same_origin(request)
+        if any(not re.fullmatch(r"[a-z0-9-]{1,80}", item) for item in payload.ids):
+            raise HTTPException(422, "Ungültige App-ID.")
+        ids = list(dict.fromkeys(payload.ids))
+        with LOCK:
+            data = load()
+            stored = next(item for item in data["users"] if item["id"] == user["id"])
+            stored["favorites"] = ids
+            save(data)
+        return {"ids": ids, "stored": True}
 
     @router.get("/people")
     def people(request: Request):
