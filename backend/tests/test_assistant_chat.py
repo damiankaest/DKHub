@@ -249,7 +249,7 @@ def test_nested_lists_become_folded_detail_tables_and_a_single_record_a_card():
     card, sets = assistant_chat.rich({"date": "2026-12-13", "name": "Chest Day", "completed": True, "user_id": "x", "sets": [{"reps": 5}]})
     assert card == {"type": "fields", "title": None, "items": [{"label": "Date", "value": "2026-12-13"}, {"label": "Name", "value": "Chest Day"}, {"label": "Completed", "value": True}]}
     assert sets["type"] == "table" and sets["title"] == "Sets"
-    assert assistant_chat.rich("just text") is None and assistant_chat.rich([1, 2]) is None and assistant_chat.rich({"a": [], "b": {}}) is None
+    assert assistant_chat.rich("just text") is None and assistant_chat.rich({"a": [], "b": {}}) is None and assistant_chat.rich([{"tags": ["a"]}]) is None
     assert len(assistant_chat.rich([{"n": i} for i in range(80)])[0]["rows"]) == 50  # a long list is cut, and the title says so
 
 
@@ -332,3 +332,24 @@ def test_each_person_has_a_limit(hub, monkeypatch):
     codes = [talk(hub["damian"], model, monkeypatch).status_code for _ in range(3)]
     assert codes == [200, 200, 429]
     assert talk(hub["lena"], Model(says("hi")), monkeypatch).status_code == 200  # the limit is per person
+
+
+def test_other_services_and_other_shapes_look_good_too():
+    """Generic by construction: nothing below is about the app the data came from."""
+    recipe = {"name": "Linsensuppe", "rating": 4.5, "updatedAt": "2026-12-01T10:00:00Z", "tags": ["Suppe", "Vegan"],
+              "recipeIngredient": [{"quantity": 200, "unit": {"name": "g"}, "food": {"name": "Linsen"}, "note": ""},
+                                   {"quantity": 1, "unit": None, "food": {"name": "Zwiebel"}, "note": "gewürfelt"}]}
+    card, ingredients = assistant_chat.rich(recipe)
+    assert [(i["label"], i["value"]) for i in card["items"]] == [("Name", "Linsensuppe"), ("Rating", 4.5), ("Tags", "Suppe, Vegan")]  # no bookkeeping
+    assert ingredients["columns"] == ["Quantity", "Unit", "Food", "Note"]
+    food = ingredients["columns"].index("Food")
+    assert [row["cells"][food] for row in ingredients["rows"]] == ["Linsen", "Zwiebel"]  # an object with a name is shown by its name
+    tasks = [{"id": 1, "title": "Müll raus", "dueDate": "2026-12-14", "done": False, "kind": "chore"},
+             {"id": 2, "title": "Einkaufen", "dueDate": "2026-12-15", "done": True, "kind": "chore"},
+             {"id": 3, "title": "Steuer", "dueDate": "2026-12-20", "done": False, "kind": "chore"}]
+    (table,) = assistant_chat.rich(tasks)
+    assert table["columns"] == ["Due date", "Title", "Done"]  # dates first, then names; "kind" is the same everywhere and left out
+    (words,) = assistant_chat.rich(["Äpfel", "Brot"])
+    assert words["columns"] == ["Wert"] and [r["cells"] for r in words["rows"]] == [["Äpfel"], ["Brot"]]
+    (nested,) = assistant_chat.rich({"user": {"name": "Damian", "address": {"city": "X"}}, "stats": {"visits": 3}})
+    assert [(i["label"], i["value"]) for i in nested["items"]] == [("User › Name", "Damian"), ("User › Address › City", "X"), ("Stats › Visits", 3)]

@@ -141,13 +141,15 @@ test('a list answer is a table with folded detail lists, and a record is a card'
     { type: 'fields', items: [{ label: 'Date', value: '2026-12-13' }, { label: 'Name', value: 'Chest Day' }, { label: 'Completed', value: true }, { label: 'Total volume', value: 0 }] },
     { type: 'table', title: '3 Einträge', columns: ['Exercise name', 'Sets'], rows: [
       { cells: ['Cable Bench Press', 2], details: [{ title: 'Sets (2)', columns: ['Reps', 'Weight', 'Completed'], rows: [[10, 30, false], [10, 32.5, true]] }] },
-      { cells: ['Cable Incline Fly', null] }] }], used: [], data: 'summary' } }));
+      { cells: ['Cable Incline Fly', null] }] },
+    { type: 'table', columns: ['Titel', 'Fällig'], rows: [{ cells: ['Müll raus', '2026-12-14T18:30:00'] }] }], used: [], data: 'summary' } }));
   await say(page, 'gib mir details zu den Übungen');
   const answer = log(page);
   await expect(answer.getByRole('columnheader', { name: 'Exercise name' })).toBeVisible();
   await expect(answer.getByRole('cell', { name: 'Cable Bench Press' })).toBeVisible();
   await expect(answer.getByText('So., 13.12.2026')).toBeVisible();     // dates as dates
   await expect(answer.getByRole('img', { name: 'ja' }).first()).toBeVisible();
+  await expect(answer.getByText('14.12.2026, 18:30')).toBeVisible();   // date and time
   await expect(answer.getByText('32,5')).toBeHidden();                  // folded until opened
   await answer.getByText('Sets (2)').click();
   await expect(answer.getByText('32,5')).toBeVisible();                 // German number format

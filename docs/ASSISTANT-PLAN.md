@@ -200,3 +200,12 @@ Antworten ohne Darstellungsprofil erscheinen nicht mehr als Textzeilen, sondern 
 * Anzeige im Browser: Daten als „So., 13.12.2026“, Zahlen im deutschen Format, ja/nein als ✓/✗, breite Tabellen scrollen waagerecht. Alles als Text/Tabellenzellen, nie als HTML.
 * Fallback: Passt die Antwort in keine Form, bleibt der Text. Fehler der App bleiben Text. Das Modell sieht weiterhin nur die kurze Vorschau, nie die Blöcke.
 * Geprüft: `test_blocks_rich.py` (Formatgrenzen), `test_assistant_chat.py`/`test_rest_access.py` (echte Mealie-Antwort → Tabelle), `e2e/chatServer.spec.js` mit Screenshot (Desktop). Nicht geprüft: Handy-Breite, sehr breite Tabellen mit 8 Spalten.
+
+### Nachbesserung: andere Datenformen (generisch geprüft)
+
+Geprüft an Mealie-Wochenplan, Rezept mit Zutaten, Aufgabenliste, Textliste, reiner Kennzahlen-Antwort, tiefer Verschachtelung. Daraus:
+* Ein verschachteltes Objekt mit Namen (`food`, `unit`, `assignee`) wird in Tabellen unter diesem Namen gezeigt (vorher fehlte z. B. der Zutatenname).
+* Spalten: Datum zuerst, dann Name/Titel; in Listen ab 3 Zeilen entfallen Spalten, die überall gleich sind; Buchführungsfelder (`createdAt`, `updatedAt`) und IDs entfallen.
+* Karten: verschachtelte Objekte als „User › Address › City“ (bis Tiefe 2), Textlisten als eine Zeile; Textlisten allein als Ein-Spalten-Tabelle.
+* Browser: ISO-Zeitstempel als „14.12.2026, 18:30“.
+* Grenzen: Daten, die keine Datensätze sind (reiner Fließtext, Listen von Listen, Karten/Geodaten), bleiben Text. Spaltenwahl ist eine Heuristik; ungewöhnliche Schemata können eine unglückliche Spaltenwahl bekommen. Wo es sich lohnt, kann ein Profil das Aussehen weiter verbessern.

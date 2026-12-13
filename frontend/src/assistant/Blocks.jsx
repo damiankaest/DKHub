@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { LineChart } from './LineChart';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const DATETIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/;
+const moment = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 const number = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 2 });
 const day = new Intl.DateTimeFormat('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' });
 
@@ -11,6 +13,7 @@ function Cell({ value }) {
   if (value === true) return <span className="cell-yes" role="img" aria-label="ja">✓</span>;
   if (value === false) return <span className="cell-no" role="img" aria-label="nein">✗</span>;
   if (typeof value === 'number') return <>{number.format(value)}</>;
+  if (typeof value === 'string' && DATETIME.test(value) && !Number.isNaN(Date.parse(value))) return <time dateTime={value}>{moment.format(new Date(value))}</time>;
   if (DATE.test(value)) return <time dateTime={value}>{day.format(new Date(value + 'T12:00:00'))}</time>;
   return <>{value}</>;
 }

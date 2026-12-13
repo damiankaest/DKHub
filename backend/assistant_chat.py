@@ -159,19 +159,41 @@ def cell(value):
     return value if isinstance(value, (bool, int, float)) or value is None else str(value)
 
 
+NAMEY = ("name", "title", "label", "displayname", "display_name", "username", "text")
+BOOKKEEPING = re.compile(r"(created|updated|modified)(_?at)?$", re.IGNORECASE)
+FIRST = re.compile(r"date|datum|(^|_)day|^time|^start", re.IGNORECASE)
+
+
+def shown(row: dict) -> dict:
+    """A record as one level of plain values. An object that has a name (a food, an assignee, a unit) is shown by that name."""
+    out = {}
+    for key, value in row.items():
+        if isinstance(value, dict):
+            named = next((value[k] for name in NAMEY for k in value if k.casefold() == name and isinstance(value[k], (str, int, float)) and value[k] != ""), None)
+            if named is not None:
+                value = named
+        out[key] = value
+    return out
+
+
 def plain_keys(rows: list[dict], limit: int) -> list[str]:
-    """The columns of a list of records: fields that hold a single value somewhere, no technical ids."""
+    """The columns of a list of records: fields that hold a single value somewhere, no technical ids or bookkeeping,
+    nothing that is the same in every row of a longer list. Dates first, then names."""
     keys = []
     for row in rows[:50]:
-        for key, value in row.items():
-            if key not in keys and has_value(key, value) and not isinstance(value, (list, dict)):
+        for key, value in shown(row).items():
+            if key not in keys and has_value(key, value) and not isinstance(value, (list, dict)) and not BOOKKEEPING.search(key):
                 keys.append(key)
+    if len(rows) >= 3:
+        varying = [key for key in keys if len({json.dumps(shown(row).get(key)) for row in rows[:50]}) > 1]
+        keys = varying or keys
+    keys.sort(key=lambda key: 0 if FIRST.search(key) else 1 if key.casefold() in NAMEY else 2)
     return keys[:limit]
 
 
 def grid(rows: list[dict], limit: int) -> tuple[list[str], list[list]]:
     keys = plain_keys(rows, limit)
-    return [label_of(key) for key in keys], [[cell(row.get(key)) for key in keys] for row in rows]
+    return [label_of(key) for key in keys], [[cell(shown(row).get(key)) for key in keys] for row in rows]
 
 
 def table_of(rows: list[dict], title: str) -> dict:
@@ -197,6 +219,22 @@ def is_record_with_lists(payload) -> bool:
         key.casefold() not in PAGING and has_value(key, value) and not isinstance(value, (list, dict)) for key, value in payload.items())
 
 
+def items_of(payload: dict, prefix: str = "", depth: int = 0) -> list[dict]:
+    """label/value pairs of a record; a nested object adds its own pairs under a combined label."""
+    items = []
+    for key, value in payload.items():
+        if not has_value(key, value) or BOOKKEEPING.search(key):
+            continue
+        label = (prefix + " › " if prefix else "") + label_of(key)
+        if isinstance(value, dict) and depth < 2:
+            items += items_of(value, label, depth + 1)
+        elif isinstance(value, list) and value and all(isinstance(part, (str, int, float)) and not isinstance(part, bool) for part in value):
+            items.append({"label": label, "value": ", ".join(str(part) for part in value[:20])[:300]})
+        elif not isinstance(value, (list, dict)):
+            items.append({"label": label, "value": cell(value)})
+    return items
+
+
 def rich(payload) -> list[dict] | None:
     """An answer without a profile as components: a table for a list of records, a card for one record. None if it is neither."""
     rows = None if is_record_with_lists(payload) else rows_of(payload)
@@ -204,15 +242,18 @@ def rich(payload) -> list[dict] | None:
         if rows and plain_keys(rows, 1):
             more = f", die ersten {len(rows[:50])} gezeigt" if len(rows) > 50 else ""
             return validate_blocks([table_of(rows, f"{len(rows)} Einträge{more}")])
-        if isinstance(payload, dict) and plain_keys([payload], 1):
-            columns, (cells,) = grid([payload], MAX_FIELDS)
-            blocks = [{"type": "fields", "items": [{"label": label, "value": value} for label, value in zip(columns, cells)]}]
+        if isinstance(payload, list) and payload and all(isinstance(part, (str, int, float)) and not isinstance(part, bool) for part in payload):
+            return validate_blocks([{"type": "table", "title": f"{len(payload)} Einträge", "columns": ["Wert"],
+                                     "rows": [{"cells": [cell(part)]} for part in payload[:50]]}])
+        if isinstance(payload, dict):
+            items = items_of(payload)[:MAX_FIELDS]
+            blocks = [{"type": "fields", "items": items}] if items else []
             for key, value in payload.items():
                 parts = [part for part in (value if isinstance(value, list) else []) if isinstance(part, dict)][:30]
                 if has_value(key, value) and parts and (sub := grid(parts, 8))[0]:
                     blocks.append({"type": "table", "title": label_of(key), "columns": sub[0],
                                    "rows": [{"cells": values} for values in sub[1]]})
-            return validate_blocks(blocks[:MAX_BLOCKS])
+            return validate_blocks(blocks[:MAX_BLOCKS]) if blocks else None
     except BlockError:
         return None
     return None
