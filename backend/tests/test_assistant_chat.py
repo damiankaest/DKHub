@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import assistant_chat
+import connect_help
 import main
 
 client = TestClient(main.app)
@@ -86,6 +87,9 @@ def says(text):
     return lambda body: {"output": [{"type": "message", "content": [{"type": "output_text", "text": text}]}]}
 
 
+HELP = says(json.dumps({"steps": ["Öffne die Einstellungen der App.", "Erzeuge einen Token mit Leserechten.", "Füge ihn hier im Chat ein."], "open_path": "/#/settings"}))
+
+
 def tool_name(body, tool):
     return next((t["name"] for t in body.get("tools", []) if t["name"].endswith("__" + tool)), None)
 
@@ -97,7 +101,8 @@ def hub(monkeypatch, tmp_path):
     App.calls = []
     assistant_chat.RECENT.clear()
     assistant_chat.CHOICES.clear()
-    assistant_chat.MCP_SEEN.clear()
+    assistant_chat.SEEN.clear()
+    connect_help.CACHE.clear()
     monkeypatch.delenv("DKHUB_ASSISTANT_DATA", raising=False)  # the default is on
     for name, value in {"DKHUB_ADMIN_PASSWORD": "env-secret", "DKHUB_NO_AUTH": "0", "DKDIRECTOR_BIND_IP": "127.0.0.1",
                         "DKHUB_MCP_FILE": str(tmp_path / "mcp.json")}.items():
@@ -232,12 +237,27 @@ def test_a_list_without_profile_is_shown_line_by_line_and_the_model_gets_size_an
 
 
 def test_a_missing_connection_is_asked_for_in_the_chat_with_a_field_for_the_token(hub, monkeypatch):
-    model = Model(lambda body: asks("verbinden", {"app": "LiftTrace"})(body), says("Ich warte auf deinen Zugang."))
+    model = Model(lambda body: asks("verbinden", {"app": "LiftTrace"})(body), HELP, says("Ich warte auf deinen Zugang."))
     answer = talk(hub["lena"], model, monkeypatch, "Was war mein letztes Workout?").json()
-    connect_block = answer["blocks"][1]
-    assert connect_block == {"type": "connect", "service_id": SERVICE, "name": "LiftTrace", "prompt": connect_block["prompt"]}
-    assert "token" not in json.dumps(model.bodies[1]).lower().replace("tokens", "")
+    block = answer["blocks"][1]
+    assert block["type"] == "connect" and block["service_id"] == SERVICE and block["researched"] is True
+    assert block["steps"][0] == "Öffne die Einstellungen der App." and block["open"] == {"port": hub["service"]["host_port"], "path": "/#/settings"}
+    # The research asked for how to get a token: only public facts about the app, never the person or the question.
+    research = json.dumps(model.bodies[1], ensure_ascii=False)
+    assert "traceapps/lifttrace:1" in research and "web_search" in research
+    assert "Lena" not in research and "Workout" not in research
     assert App.calls == []
+
+
+def test_the_instructions_come_from_the_model_for_any_service_and_a_bad_answer_falls_back_to_generic_steps(hub, monkeypatch):
+    model = Model(lambda body: asks("verbinden", {"app": "LiftTrace"})(body), says("kein JSON, nur Text"), says("noch einmal kein JSON"), says("Warte."))
+    block = talk(hub["lena"], model, monkeypatch).json()["blocks"][1]
+    assert block["researched"] is False and block["steps"][-1].endswith("hier ein.") and "open" not in block
+    # A path that leaves the app is dropped, the steps stay.
+    connect_help.CACHE.clear()
+    evil = says(json.dumps({"steps": ["Öffne die Einstellungen.", "Füge den Token hier ein."], "open_path": "//evil.example/x"}))
+    block = talk(hub["lena"], Model(lambda body: asks("verbinden", {"app": "LiftTrace"})(body), evil, says("Warte.")), monkeypatch).json()["blocks"][1]
+    assert block["researched"] is True and "open" not in block
 
 
 def test_the_admin_confirms_the_old_shared_access_in_the_chat_and_nobody_else_gets_it(hub, monkeypatch):
@@ -245,7 +265,7 @@ def test_the_admin_confirms_the_old_shared_access_in_the_chat_and_nobody_else_ge
     mcp_assistant.save_store({"services": {SERVICE: {"token": "token-of-damian", "path": "/api/mcp", "image": "traceapps/lifttrace:1",
                                                       "name": "LiftTrace", "tools": [{"name": "get_workouts", "description": "Workouts"}]}}})
     ask = lambda body: asks("verbinden", {"app": "LiftTrace"})(body)
-    lena = talk(hub["lena"], Model(ask, says("Warte.")), monkeypatch).json()["blocks"][1]
+    lena = talk(hub["lena"], Model(ask, HELP, says("Warte.")), monkeypatch).json()["blocks"][1]
     assert lena["type"] == "connect"  # a member is never offered the shared token
     damian = talk(hub["damian"], Model(ask, says("Warte.")), monkeypatch).json()["blocks"][1]
     assert damian["type"] == "choice" and [o["label"][:2] for o in damian["options"]] == ["Ja", "Ne"]

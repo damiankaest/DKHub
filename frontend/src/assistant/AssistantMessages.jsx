@@ -41,12 +41,12 @@ function AppResults({ids,total,apps,onPick,onExternal,disabled}) {
   </div>;
 }
 
-export function AssistantMessage({message,apps,onPick,onExternal,onRetry,onChoose,disabled}) {
+export function AssistantMessage({message,apps,onPick,onExternal,onRetry,onChoose,onConnect,connected,disabled}) {
   const own=message.role==='user';
   return <article className={'assistant-entry '+(own?'from-user':'from-hub')}>
     <span className="entry-author">{!own && <SignalMark size={16}/>} {own?'Du':'DK-Assistent'}</span>
     <div className={'entry-body'+(message.error?' entry-error':'')}>{message.text && <p>{message.text}</p>}
-      {!own && message.blocks && <Blocks blocks={message.blocks} onChoose={onChoose} disabled={disabled}/>}
+      {!own && message.blocks && <Blocks blocks={message.blocks} onChoose={onChoose} onConnect={onConnect} connected={connected} disabled={disabled}/>}
       {!own && <AppResults ids={message.ids} total={message.total} apps={apps} onPick={onPick} onExternal={onExternal} disabled={disabled}/>}
       {message.retry && <button type="button" className="assistant-more" disabled={disabled} onClick={()=>onRetry(message.retry)}>Erneut versuchen</button>}
     </div>

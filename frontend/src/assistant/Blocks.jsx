@@ -15,42 +15,47 @@ function Choice({ block, onChoose, disabled }) {
   </div>;
 }
 
-// The person pastes their own access for one app. It goes straight to the hub and never into the chat thread.
-function Connect({ block }) {
+// The person pastes their own access for one app, here or into the chat input. It goes straight to the hub
+// and never into the chat thread or to the model. The steps were researched by the model for this app.
+function Connect({ block, connected, onConnect }) {
   const [token, setToken] = useState('');
-  const [state, setState] = useState({ phase: 'idle', message: '' });
+  const [state, setState] = useState({ busy: false, message: '' });
+  const link = block.open ? `${window.location.protocol}//${window.location.hostname}:${block.open.port}${block.open.path}` : null;
   async function submit(event) {
     event.preventDefault();
-    if (!token.trim() || state.phase === 'busy') return;
-    setState({ phase: 'busy', message: '' });
+    if (!token.trim() || state.busy || !onConnect) return;
+    setState({ busy: true, message: '' });
     try {
-      const response = await fetch(`/api/access/${block.service_id}/connect`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: token.trim() }) });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Das hat nicht geklappt.');
+      await onConnect(block, token.trim());
       setToken('');
-      setState({ phase: 'done', message: `${block.name} ist verbunden. Frag mich noch einmal.` });
     } catch (err) {
-      setState({ phase: 'idle', message: err instanceof TypeError ? 'Die Verbindung ist unterbrochen.' : err.message });
+      setState({ busy: false, message: err.message || 'Das hat nicht geklappt.' });
+      return;
     }
+    setState({ busy: false, message: '' });
   }
-  if (state.phase === 'done') return <p className="connect-done" role="status">{state.message}</p>;
+  if (connected) return <p className="connect-done" role="status">{block.name} ist verbunden.</p>;
   return <form className="connect-block" onSubmit={submit}>
     <p>{block.prompt}</p>
+    {block.steps && <>
+      <ol className="connect-steps">{block.steps.map((step, i) => <li key={i}>{step}</li>)}</ol>
+      <small className="connect-source">{block.researched ? 'Vom Assistenten recherchiert – bitte prüfen.' : 'Allgemeine Anleitung.'}</small>
+    </>}
+    {link && <a className="choice-option" href={link} target="_blank" rel="noopener noreferrer"><strong>{block.name} öffnen</strong><small>Dort den Token anlegen</small></a>}
     <label className="sr-only" htmlFor={`connect-${block.service_id}`}>Zugang zu {block.name}</label>
     <input id={`connect-${block.service_id}`} type="password" autoComplete="off" spellCheck="false" value={token}
-      placeholder="Access-Token" onChange={e => setToken(e.target.value)}/>
-    <button type="submit" className="choice-option" disabled={!token.trim() || state.phase === 'busy'}>
-      <strong>{state.phase === 'busy' ? 'Verbinde …' : `${block.name} verbinden`}</strong></button>
+      placeholder="Token hier einfügen" onChange={e => setToken(e.target.value)}/>
+    <button type="submit" className="choice-option" disabled={!token.trim() || state.busy}>
+      <strong>{state.busy ? 'Verbinde …' : `${block.name} verbinden`}</strong></button>
     {state.message && <p className="connect-error" role="alert">{state.message}</p>}
   </form>;
 }
 
-export function Blocks({ blocks, onChoose, disabled }) {
+export function Blocks({ blocks, onChoose, onConnect, connected, disabled }) {
   return <div className="answer-blocks">{blocks.map((block, index) => {
     if (block.type === 'line_chart') return <LineChart key={index} block={block}/>;
     if (block.type === 'choice') return <Choice key={index} block={block} onChoose={onChoose} disabled={disabled}/>;
-    if (block.type === 'connect') return <Connect key={index} block={block}/>;
+    if (block.type === 'connect') return <Connect key={index} block={block} connected={connected?.has(block.service_id)} onConnect={onConnect}/>;
     if (block.type === 'text') return <p key={index}>{block.text}</p>;
     return null;
   })}</div>;

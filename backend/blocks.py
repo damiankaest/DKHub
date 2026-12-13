@@ -7,8 +7,9 @@ so a model or a mapper cannot smuggle markup or unbounded data into the chat.
     text        {type, text}
     line_chart  {type, title, x:{label, kind}, y:{label, unit}, series:[{name, points:[{x, y}]}], note?}
     choice      {type, prompt, options:[{id, label, hint?}]}
-    connect     {type, service_id, name, prompt}   the person pastes their own access for one service; the token
-                                                   goes straight to the hub, never through the model
+    connect     {type, service_id, name, prompt, steps?, open?:{port, path}, researched?}
+                the person pastes their own access for one service; the token goes straight to the hub, never
+                through the model. `steps` and `open` tell how to get it (researched by the model, see connect_help)
 
 `choice` options carry only an id. What an id means (which tool call with which arguments) stays on the
 server, so a browser can only pick from what the server offered.
@@ -134,12 +135,27 @@ SERVICE_ID = re.compile(r"^dkhub-[a-f0-9]{32}$")
 
 
 def _connect(block: dict) -> dict:
-    _only(block, {"type", "service_id", "name", "prompt"}, "connect")
+    _only(block, {"type", "service_id", "name", "prompt", "steps", "open", "researched"}, "connect")
     ident = block.get("service_id")
     if not isinstance(ident, str) or not SERVICE_ID.match(ident):
         raise BlockError("connect.service_id: service id expected")
-    return {"type": "connect", "service_id": ident, "name": _string(block.get("name"), "connect.name"),
-            "prompt": _string(block.get("prompt"), "connect.prompt", 600)}
+    out = {"type": "connect", "service_id": ident, "name": _string(block.get("name"), "connect.name"),
+           "prompt": _string(block.get("prompt"), "connect.prompt", 600)}
+    steps = block.get("steps")
+    if steps is not None:
+        if not isinstance(steps, list) or len(steps) > 8:
+            raise BlockError("connect.steps: up to 8 texts expected")
+        out["steps"] = [_string(step, "connect.steps", 240) for step in steps]
+    target = block.get("open")
+    if target is not None:
+        if not isinstance(target, dict) or set(target) != {"port", "path"} or isinstance(target["port"], bool) \
+                or not isinstance(target["port"], int) or not 1 <= target["port"] <= 65535 \
+                or not isinstance(target["path"], str) or not re.fullmatch(r"/[A-Za-z0-9._~/#?=&%-]{0,150}", target["path"]):
+            raise BlockError("connect.open: {port, path} expected")
+        out["open"] = {"port": target["port"], "path": target["path"]}
+    if block.get("researched") is not None:
+        out["researched"] = bool(block["researched"])
+    return out
 
 
 _KINDS = {"text": _text, "line_chart": _line_chart, "choice": _choice, "connect": _connect}

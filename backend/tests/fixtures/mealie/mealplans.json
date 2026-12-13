@@ -1,0 +1,64 @@
+{
+ "_meta": {
+  "source": "Mealie v3.32.0 GET /api/households/mealplans?start_date=2026-12-14&end_date=2026-12-20, throwaway instance, synthetic",
+  "synthetic": true
+ },
+ "data": {
+  "page": 1,
+  "per_page": 50,
+  "total": 3,
+  "total_pages": 1,
+  "items": [
+   {
+    "date": "2026-12-14",
+    "endDate": null,
+    "entryType": "dinner",
+    "title": "Linsensuppe",
+    "text": "synthetisch",
+    "recipeId": null,
+    "recipeScale": 1.0,
+    "id": 1,
+    "groupId": "c9cb37de-b195-4624-9ec2-49d1a3d4b3ff",
+    "userId": "01566dc9-d0cb-4207-8738-10c3f80a81d9",
+    "householdId": "2e5d15cc-6716-4455-87fb-b342d25672c9",
+    "position": 0,
+    "recipe": null,
+    "updatedAt": "2026-12-13T19:06:52.995353Z"
+   },
+   {
+    "date": "2026-12-15",
+    "endDate": null,
+    "entryType": "dinner",
+    "title": "Pasta Test",
+    "text": "synthetisch",
+    "recipeId": null,
+    "recipeScale": 1.0,
+    "id": 2,
+    "groupId": "c9cb37de-b195-4624-9ec2-49d1a3d4b3ff",
+    "userId": "01566dc9-d0cb-4207-8738-10c3f80a81d9",
+    "householdId": "2e5d15cc-6716-4455-87fb-b342d25672c9",
+    "position": 0,
+    "recipe": null,
+    "updatedAt": "2026-12-13T19:06:53.024063Z"
+   },
+   {
+    "date": "2026-12-16",
+    "endDate": null,
+    "entryType": "dinner",
+    "title": "Gemüsepfanne",
+    "text": "synthetisch",
+    "recipeId": null,
+    "recipeScale": 1.0,
+    "id": 3,
+    "groupId": "c9cb37de-b195-4624-9ec2-49d1a3d4b3ff",
+    "userId": "01566dc9-d0cb-4207-8738-10c3f80a81d9",
+    "householdId": "2e5d15cc-6716-4455-87fb-b342d25672c9",
+    "position": 0,
+    "recipe": null,
+    "updatedAt": "2026-12-13T19:06:53.049832Z"
+   }
+  ],
+  "next": null,
+  "previous": null
+ }
+}

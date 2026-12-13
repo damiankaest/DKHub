@@ -65,7 +65,7 @@ export function HubChat({apps,activeId,context,tools,visible,onClose,onExternal}
     <div className="assistant-scroll" ref={log} onScroll={e=>{const el=e.currentTarget;follow.current=el.scrollHeight-el.scrollTop-el.clientHeight<44;}}>
       {!thread.length && <AssistantWelcome apps={apps} activeId={activeId} disabled={busy} onSend={send}/>}
       <div className="assistant-thread" role="log" aria-live="polite" aria-label="Chatverlauf" aria-relevant="additions">
-        {thread.map(m=><AssistantMessage key={m.id} message={m} apps={apps} onPick={app=>{follow.current=true;void chat.pick(app);}} onExternal={onExternal} onRetry={send} onChoose={option=>{follow.current=true;void chat.choose(option);}} disabled={busy}/>)}
+        {thread.map(m=><AssistantMessage key={m.id} message={m} apps={apps} onPick={app=>{follow.current=true;void chat.pick(app);}} onExternal={onExternal} onRetry={send} onChoose={option=>{follow.current=true;void chat.choose(option);}} onConnect={chat.connect} connected={chat.connected} disabled={busy}/>)}
         {busy && <p className="assistant-thinking"><SignalMark size={17}/>Einen Moment …</p>}
       </div>
     </div>
@@ -73,7 +73,7 @@ export function HubChat({apps,activeId,context,tools,visible,onClose,onExternal}
       <form className="assistant-composer" onSubmit={e=>{e.preventDefault();send(input);}}>
         <label className="sr-only" htmlFor="assistant-input">Nachricht an DKHub</label>
         <textarea rows="2" ref={field} id="assistant-input" value={input} maxLength={500} onChange={e=>chat.setInput(e.target.value)}
-          placeholder="Eine App suchen oder öffnen …" onKeyDown={e=>{
+          className={chat.awaiting?'is-secret':undefined} placeholder={chat.awaiting?'Token für '+chat.awaiting.name+' hier einfügen …':'Eine App suchen oder öffnen …'} onKeyDown={e=>{
             if(e.key==='Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.nativeEvent.keyCode!==229){e.preventDefault();send(input);}
           }}/>
         <div className="composer-actions"><span className="composer-caption">{input.length >= 400 ? input.length + ' / 500' : ''}</span>

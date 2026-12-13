@@ -31,8 +31,10 @@ from pydantic import BaseModel, Field
 import accounts
 import app_access
 import chat_ai
+import connect_help
 import mcp_assistant
 import mcp_client
+import rest_access
 import settings
 from admin_auth import check_origin
 from blocks import MAX_BLOCKS, validate_blocks
@@ -41,7 +43,7 @@ from result_mapper import Mapped, map_result
 
 CHAT_LIMIT = (12, 600)      # requests per person within seconds
 CHOOSE_LIMIT = (30, 600)
-MAX_ROUNDS = 4
+MAX_ROUNDS = 5
 MAX_CALLS = 6
 RAW_TEXT_LIMIT = 2000       # what a tool without profile may show the person
 CHOICE_TTL = 900
@@ -49,8 +51,11 @@ CHOICES_PER_PERSON = 60
 LOCK = Lock()
 RECENT: dict[str, deque] = defaultdict(deque)
 CHOICES: dict[str, dict] = defaultdict(dict)   # account -> option id -> {expires, service, tool, arguments}
-MCP_SEEN: dict[tuple[str, str], tuple[float, bool]] = {}   # (service id, image) -> (when, speaks MCP)
-MCP_SEEN_TTL = 300
+SEEN: dict[tuple[str, str], tuple[float, str | None, dict | None]] = {}   # (service id, image) -> (when, kind, OpenAPI)
+SEEN_TTL = 300
+BIG = 20          # a service with more tools than this is searched, not offered whole
+FOUND = 8
+SEARCH = "endpunkte_suchen"
 CONNECT = "verbinden"
 
 # The seam tests replace; production talks to the OpenAI Responses API.
@@ -74,13 +79,30 @@ def offered(grant: dict) -> list[dict]:
     return [tool for tool in grant.get("tools", []) if reads_only(tool)]
 
 
-def speaks_mcp(service: dict) -> bool:
-    """Whether the service asks for an MCP token. Remembered for a few minutes so a chat does not probe every time."""
+def connection_kind(service: dict) -> tuple[str | None, dict | None]:
+    """How a person could connect this service: 'mcp', 'rest' (OpenAPI that asks for a token) or None. Remembered a few minutes."""
     key, now = (service["id"], str(service.get("image"))), time.monotonic()
-    seen = MCP_SEEN.get(key)
-    if not seen or seen[0] < now - MCP_SEEN_TTL:
-        seen = MCP_SEEN[key] = (now, mcp_client.probe(mcp_assistant.service_address(service, "/api/mcp")) == "available")
-    return seen[1]
+    seen = SEEN.get(key)
+    if not seen or seen[0] < now - SEEN_TTL:
+        if mcp_client.probe(mcp_assistant.service_address(service, "/api/mcp")) == "available":
+            seen = (now, "mcp", None)
+        else:
+            spec = rest_access.fetch_spec(service)
+            seen = (now, "rest" if spec else None, spec)
+        SEEN[key] = seen
+    return seen[1], seen[2]
+
+
+def find_tools(tools: list[dict], words: str, limit: int = FOUND) -> list[dict]:
+    """The tools whose name, description or path mention the search words, best first."""
+    terms = [word for word in re.split(r"[^a-z0-9]+", words.casefold()) if len(word) >= 3]
+    scored = []
+    for tool in tools:
+        text = (tool["name"] + " " + tool.get("description", "")).casefold()
+        score = sum(1 for term in terms if term in text)
+        if score:
+            scored.append((-score, len(tool["name"]), tool))
+    return [tool for _, _, tool in sorted(scored, key=lambda item: item[:2])[:limit]]
 
 
 def rows_of(payload):
@@ -259,9 +281,9 @@ def build_router(director_request) -> APIRouter:
             return []
         grants = app_access.load()["grants"]
         return [service for service in running_services().values()
-                if service.get("state") == "running" and user["id"] not in grants.get(service["id"], {}) and speaks_mcp(service)]
+                if service.get("state") == "running" and user["id"] not in grants.get(service["id"], {}) and connection_kind(service)[0]]
 
-    def ask_to_connect(user: dict, service: dict) -> list[dict]:
+    def ask_to_connect(user: dict, service: dict, config: dict) -> list[dict]:
         """What the person sees to connect one app: a confirmation for the admin's old shared access, otherwise a field."""
         if user["role"] == "admin" and app_access.legacy_service(service["id"]):
             mapped = Mapped(validate_blocks([{"type": "choice", "options": [
@@ -271,9 +293,15 @@ def build_router(director_request) -> APIRouter:
                           f"Daten in {service['name']} zugreifen? Der Zugang wird dann nur noch deinem Konto zugeordnet."}]),
                 {"yes": {"kind": "adopt"}, "no": {"kind": "decline"}})
             return remember(user["id"], mapped, service["id"])
-        return validate_blocks([{"type": "connect", "service_id": service["id"], "name": service["name"],
-                                 "prompt": f"Damit ich lesen darf, brauche ich deinen Zugang zu {service['name']} (Access-Token mit Leserechten). "
-                                           "Er geht direkt an den Hub und wird nicht an das Sprachmodell weitergegeben."}])
+        kind, spec = connection_kind(service)
+        how = connect_help.howto(call_model, config, service, kind or "mcp", spec)
+        block = {"type": "connect", "service_id": service["id"], "name": service["name"], "steps": how["steps"],
+                 "researched": how["researched"],
+                 "prompt": f"Damit ich lesen darf, brauche ich deinen Zugang zu {service['name']}. Füge den Token hier im Chat ein. "
+                           "Er geht direkt an den Hub und wird nicht an das Sprachmodell weitergegeben."}
+        if how["open_path"] and service.get("host_port"):
+            block["open"] = {"port": int(service["host_port"]), "path": how["open_path"]}
+        return validate_blocks([block])
 
     def execute(user: dict, service: dict, tool: str, arguments: dict) -> tuple[list[dict], str]:
         try:
@@ -303,14 +331,30 @@ def build_router(director_request) -> APIRouter:
         return {"blocks": blocks, "used": used, "data": data_mode()}
 
     def converse(user, payload, connections, config):
-        functions, targets = [], {}
+        functions, targets, searchable = [], {}, {}
+
+        def offer(number: int, connection: dict, tool: dict) -> None:
+            name = re.sub(r"[^A-Za-z0-9_-]", "_", f"a{number}__{tool['name']}")[:64]
+            if name in targets:
+                return
+            targets[name] = (connection["service"], tool["name"])
+            functions.append({"type": "function", "name": name, "strict": False,
+                              "description": f"[{connection['service']['name']}] {tool['description']}"[:900],
+                              "parameters": {k: v for k, v in (tool.get("schema") or {"type": "object", "properties": {}}).items() if k != "$schema"}})
+
         for number, connection in enumerate(connections):
-            for tool in connection["tools"]:
-                name = re.sub(r"[^A-Za-z0-9_-]", "_", f"a{number}__{tool['name']}")[:64]
-                targets[name] = (connection["service"], tool["name"])
-                functions.append({"type": "function", "name": name, "strict": False,
-                                  "description": f"[{connection['service']['name']}] {tool['description']}"[:900],
-                                  "parameters": {k: v for k, v in (tool.get("schema") or {"type": "object", "properties": {}}).items() if k != "$schema"}})
+            if len(connection["tools"]) > BIG:   # too many to offer at once: the model searches, then gets the few that fit
+                searchable[connection["service"]["name"]] = (number, connection)
+            else:
+                for tool in connection["tools"]:
+                    offer(number, connection, tool)
+        if searchable:
+            functions.append({"type": "function", "name": SEARCH, "strict": False,
+                              "description": "Sucht passende Abfragen einer App mit sehr vielen Abfragen. Gib englische Stichworte an, wie sie in API-Namen vorkommen "
+                                             "(z. B. 'meal plan', 'recipe'). Die Treffer stehen danach als Werkzeuge zur Verfügung.",
+                              "parameters": {"type": "object", "properties": {"app": {"type": "string", "enum": sorted(searchable)},
+                                                                              "stichworte": {"type": "string", "maxLength": 100}},
+                                             "required": ["app", "stichworte"], "additionalProperties": False}})
         missing = {service["name"]: service for service in unconnected(user)}
         if missing:
             functions.append({"type": "function", "name": CONNECT, "strict": False,
@@ -346,10 +390,23 @@ def build_router(director_request) -> APIRouter:
                     except (ValueError, AttributeError):
                         wanted = None
                     if wanted:
-                        shown += ask_to_connect(user, wanted)
+                        shown += ask_to_connect(user, wanted, config)
                         note = f"Die Person wurde gebeten, {wanted['name']} zu verbinden. Sage kurz, dass du auf die Bestätigung wartest."
                     else:
                         note = "Diese App ist nicht verfügbar."
+                elif call.get("name") == SEARCH and searchable:
+                    try:
+                        asked = json.loads(call.get("arguments") or "{}")
+                        number, connection = searchable[asked["app"]]
+                        hits = find_tools(connection["tools"], str(asked["stichworte"]))
+                    except (ValueError, KeyError, TypeError, AttributeError):
+                        hits = None
+                    if hits:
+                        for hit in hits:
+                            offer(number, connection, hit)
+                        note = "Jetzt verfügbar: " + "; ".join(f"{hit['name']} ({hit['description'][:80]})" for hit in hits)
+                    else:
+                        note = "Dazu habe ich keine passende Abfrage gefunden. Versuche andere englische Stichworte."
                 elif target is None or calls > MAX_CALLS:
                     note = "Dieses Werkzeug ist nicht verfügbar." if target is None else "Zu viele Abfragen. Antworte jetzt."
                 else:

@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 import accounts
 import mcp_assistant
 import mcp_client
+import rest_access
 from admin_auth import check_origin
 from data_paths import hub_dir
 
@@ -90,6 +91,8 @@ def client_for(account_id: str, service: dict) -> mcp_client.Client:
     # A different image under the same ID would be a different app; never send it this token.
     if entry.get("image") != service.get("image"):
         raise AccessMissing("Der Dienst wurde ausgetauscht. Verbinde ihn neu mit deinem Konto.")
+    if entry.get("kind") == "rest":
+        return rest_access.RestClient(lambda path: mcp_assistant.service_address(service, path), entry["token"], entry["tools"], entry.get("auth"))
     client = mcp_client.Client(mcp_assistant.service_address(service, entry["path"]), entry["token"])
     client.connect()
     return client
@@ -97,7 +100,7 @@ def client_for(account_id: str, service: dict) -> mcp_client.Client:
 
 def public(entry: dict | None) -> dict:
     tools = [{"name": tool["name"], "description": tool["description"][:200]} for tool in (entry or {}).get("tools", [])]
-    return {"connected": bool(entry), "tools": tools} | ({} if entry else {"hint": NOT_CONNECTED})
+    return {"connected": bool(entry), "kind": (entry or {}).get("kind", "mcp") if entry else None, "tools": tools} | ({} if entry else {"hint": NOT_CONNECTED})
 
 
 def describe_tools(tools: list[dict]) -> list[dict]:
@@ -138,6 +141,26 @@ def adopt_legacy_token(user: dict, item: dict) -> dict:
     return entry
 
 
+def new_entry(item: dict, payload) -> dict:
+    """The grant for a pasted token: over MCP if the service speaks it, otherwise over its OpenAPI description."""
+    base = {"token": payload.token, "image": item.get("image"), "name": item.get("name")}
+    client = mcp_client.Client(mcp_assistant.service_address(item, payload.path), payload.token)
+    try:
+        client.connect()
+        return base | {"kind": "mcp", "path": payload.path, "tools": describe_tools(client.tools())}
+    except mcp_client.McpError as exc:
+        spec = rest_access.fetch_spec(item)
+        if not spec:
+            raise HTTPException(422, str(exc)) from exc
+    tools = rest_access.tools_from_openapi(spec)
+    check = rest_access.own_page(tools)
+    auth = rest_access.auth_of(spec)
+    rest = rest_access.RestClient(lambda path: mcp_assistant.service_address(item, path), payload.token, tools, auth)
+    if check and rest.call(check["name"], {}).startswith("Fehler des Werkzeugs"):
+        raise HTTPException(422, "Der Dienst hat diesen Token nicht akzeptiert. Prüfe, ob du ihn vollständig kopiert hast.")
+    return base | {"kind": "rest", "path": "/openapi.json", "auth": auth, "tools": tools}
+
+
 class Connect(BaseModel):
     token: str = Field(min_length=8, max_length=500, pattern=r"^[!-~]+$")
     path: str = Field(default="/api/mcp", max_length=200, pattern=r"^/[A-Za-z0-9._~/-]*$")
@@ -172,14 +195,7 @@ def build_router(director_request) -> APIRouter:
     @router.post("/{service_id}/connect")
     def connect(service_id: str, payload: Connect, user: dict = Depends(person)):
         item = service(service_id)
-        client = mcp_client.Client(mcp_assistant.service_address(item, payload.path), payload.token)
-        try:
-            client.connect()
-            tools = client.tools()
-        except mcp_client.McpError as exc:
-            raise HTTPException(422, str(exc)) from exc
-        entry = {"token": payload.token, "path": payload.path, "image": item.get("image"),
-                 "name": item.get("name"), "tools": describe_tools(tools)}
+        entry = new_entry(item, payload)
         with LOCK:
             data = load()
             data["grants"].setdefault(service_id, {})[user["id"]] = entry

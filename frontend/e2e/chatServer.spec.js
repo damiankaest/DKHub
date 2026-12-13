@@ -75,24 +75,53 @@ test('commands still run in the browser without a server call, even when signed 
   expect(calls).toEqual([]);
 });
 
-test('a connect block sends the token only to the hub and never into the chat', async ({ page }) => {
+test('a connect block shows the researched steps, opens the app page, and takes the token pasted into the chat input', async ({ page }) => {
   await open(page);
   const service = 'dkhub-' + 'b'.repeat(32);
   let sent;
   const chats = [];
   await page.route('**/api/chat', r => { chats.push(r.request().postDataJSON()); return r.fulfill({ json: { blocks: [{ type: 'text', text: 'Ich warte auf deinen Zugang.' },
-    { type: 'connect', service_id: service, name: 'LiftTrace', prompt: 'Damit ich lesen darf, brauche ich deinen Zugang zu LiftTrace.' }], used: [], data: 'summary' } }); });
+    { type: 'connect', service_id: service, name: 'Mealie', prompt: 'Damit ich lesen darf, brauche ich deinen Zugang zu Mealie.',
+      steps: ['Öffne dein Profil.', 'Lege unter „API-Tokens“ einen Token an.', 'Füge ihn hier ein.'], researched: true, open: { port: 21097, path: '/user/profile/api-tokens' } }], used: [], data: 'summary' } }); });
   await page.route(`**/api/access/${service}/connect`, async route => {
     sent = route.request().postDataJSON();
-    await route.fulfill({ json: { connected: true, tools: [] } });
+    await route.fulfill({ json: { connected: true, kind: 'rest', tools: [] } });
   });
-  await say(page, 'Was war mein letztes Workout?');
+  await say(page, 'Was gibt es diese Woche zu essen?');
+  await expect(log(page).getByRole('listitem').filter({ hasText: 'Lege unter' })).toBeVisible();
+  await expect(log(page).getByText('Vom Assistenten recherchiert – bitte prüfen.')).toBeVisible();
+  await expect(log(page).getByRole('link', { name: /Mealie öffnen/ })).toHaveAttribute('href', /:21097\/user\/profile\/api-tokens$/);
+  await expect(page.locator('#assistant-input')).toHaveAttribute('placeholder', /Token für Mealie/);
+  await say(page, 'mealie_token_geheim123');  // pasted into the chat input itself
+  await expect(log(page).getByText('Mealie ist verbunden.').first()).toBeVisible();
+  expect(sent).toEqual({ token: 'mealie_token_geheim123' });
+  await expect(log(page).getByText('mealie_token_geheim123')).toHaveCount(0);  // never shown in the thread
+  expect(chats.length).toBe(2);                                                  // the question is asked again after connecting
+  expect(JSON.stringify(chats)).not.toContain('mealie_token_geheim123');
+  expect(chats[1].message).toBe('Was gibt es diese Woche zu essen?');
+});
+
+test('a connect block also takes the token in its own field and keeps it out of the chat', async ({ page }) => {
+  await open(page);
+  const service = 'dkhub-' + 'b'.repeat(32);
+  let sent;
+  await page.route('**/api/chat', r => r.fulfill({ json: { blocks: [{ type: 'connect', service_id: service, name: 'LiftTrace', prompt: 'Zugang zu LiftTrace bitte.' }], used: [], data: 'summary' } }));
+  await page.route(`**/api/access/${service}/connect`, async route => { sent = route.request().postDataJSON(); await route.fulfill({ json: { connected: true, tools: [] } }); });
+  await say(page, 'Letztes Workout?');
   const field = log(page).getByLabel('Zugang zu LiftTrace');
   await expect(field).toHaveAttribute('type', 'password');
   await field.fill('lt_pat_geheim123');
   await log(page).getByRole('button', { name: 'LiftTrace verbinden' }).click();
-  await expect(log(page).getByText('LiftTrace ist verbunden. Frag mich noch einmal.')).toBeVisible();
+  await expect(log(page).getByText('LiftTrace ist verbunden.').first()).toBeVisible();
   expect(sent).toEqual({ token: 'lt_pat_geheim123' });
-  await say(page, 'Und jetzt?');
-  expect(JSON.stringify(chats)).not.toContain('lt_pat_geheim123');
+});
+
+test('an ordinary question is not taken for a token while a connect block waits', async ({ page }) => {
+  await open(page);
+  const service = 'dkhub-' + 'b'.repeat(32);
+  const chats = [];
+  await page.route('**/api/chat', r => { chats.push(r.request().postDataJSON().message); return r.fulfill({ json: { blocks: [{ type: 'connect', service_id: service, name: 'LiftTrace', prompt: 'Zugang bitte.' }], used: [], data: 'summary' } }); });
+  await say(page, 'Letztes Workout?');
+  await say(page, 'Doch lieber etwas anderes fragen');
+  await expect.poll(() => chats).toEqual(['Letztes Workout?', 'Doch lieber etwas anderes fragen']);
 });
