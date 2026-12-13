@@ -39,11 +39,8 @@ test('real browser discovers the tools before chat opens, rejects a bad ID, and 
   await expect(page).toHaveURL(/\/coach$/);
   await page.getByRole('button',{name:'Zu Favoriten hinzufügen',exact:true}).click();
   expect((await call('dkhub_list_favorites',{})).apps[0].id).toBe('coach');
-  await page.route('**/api/chat/ai',r=>r.fulfill({json:{reply:'Favoriten',intent:'favorites',tool:'dkhub_list_favorites',app_ids:[]}}));
-  await page.getByRole('button',{name:'KI-Chat',exact:true}).click();
-  await page.getByLabel('Admin-Passwort',{exact:true}).fill('test-only');
   const beforeAi=await page.evaluate(()=>window.observedHubTools.length);
-  await say(page,'Welche Apps habe ich mir gemerkt?');
+  await say(page,'Meine Favoriten');
   await expect(log(page).getByRole('button',{name:'DKCoach öffnen'})).toBeVisible();
   expect(await page.evaluate(n=>window.observedHubTools.slice(n),beforeAi)).toEqual(['dkhub_list_favorites']);
   await call('dkhub_show_library',{});await expect(page).toHaveURL(/\/$/);

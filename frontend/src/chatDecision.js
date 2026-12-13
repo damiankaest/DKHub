@@ -50,7 +50,20 @@ async function findForAction(query,open,call,signal) {
     'Dafür habe ich keine App gefunden. Versuche den App-Namen oder einen Suchbegriff.');
 }
 
-export async function decideChat(input,call,signal,activeId) {
+const OPEN=/^(?:öffne|oeffne|öffnen|starte)\s+(?:(?:die|den|das)\s+)?(.+)$/;
+
+// "Öffne <Name>" against the live catalog. null: the name matches no app of this hub, so it is not a command.
+async function openByName(name,call,signal) {
+  const data=await call(TOOLS.search,{query:name,match:'name'},signal);
+  if (!data.total) return null;
+  const first=data.apps[0];
+  if (data.total===1 && first.mode==='embed') return openInChat(first.id,call,signal);
+  return results(data,data.total===1?first.name+' öffnet sich in einem neuen Tab:':'Mehrere Apps passen. Welche möchtest du öffnen?','');
+}
+
+// Only unambiguous commands: the whole sentence must match. Everything else returns null and is a free question
+// (answered by the server later, see useAssistantChat). Never falls back to a catalog search.
+export async function matchCommand(input,call,signal,activeId) {
   const text=normalized(input);
   if (/^(?:zeige? (?:mir )?)?(?:(?:meine|die) )?zuletzt (?:geöffnet(?:e|en)?(?: apps)?|genutzten apps)$/.test(text))
     return simpleAction(TOOLS.recent,call,signal);
@@ -60,20 +73,26 @@ export async function decideChat(input,call,signal,activeId) {
     return simpleAction(TOOLS.home,call,signal);
   if (/^(neue? app hinzufügen|app hinzufügen|anwendung hinzufügen)$/.test(text)) return simpleAction(TOOLS.add,call,signal);
   if (/^(zeige? )?(mir )?(meine )?favoriten$/.test(text)) return simpleAction(TOOLS.favorites,call,signal);
-  const open=text.match(/^(?:öffne|oeffne|öffnen|starte)\s+(?:(?:die|den|das)\s+)?(.+)$/);
-  if (open) {
-    const data=await call(TOOLS.search,{query:open[1],match:'name'},signal);
-    const first=data.apps[0];
-    if (data.total===1 && first.mode==='embed') return openInChat(first.id,call,signal);
-    return results(data,data.total===1?first.name+' öffnet sich in einem neuen Tab:':'Mehrere Apps passen. Welche möchtest du öffnen?',
-      'Ich habe keine registrierte App für „'+open[1]+'“ gefunden.');
-  }
+  const open=text.match(OPEN);
+  if (open) return openByName(open[1],call,signal);
   if (!text || /^(hallo|hey|hi|hilfe|was kannst du)$/.test(text))
     return {text:'Ich kann deine Apps suchen und öffnen. Versuche „Zeige alle Apps“, „Meine Favoriten“ oder „Öffne Wetter“.'};
+  if (/^(alle apps|apps entdecken|zeige (mir )?(alle |meine )?apps)$/.test(text)) return showCatalog('',call,signal);
+  return null;
+}
+
+// The former catch-all: treats any text as a catalog search. Used for free questions until the server answers them.
+export async function localFallback(input,call,signal) {
+  const text=normalized(input);
+  const open=text.match(OPEN);
+  if (open) return {text:'Ich habe keine registrierte App für „'+open[1]+'“ gefunden.',ids:[],total:0};
   if (/^(installier|lösch|entfern|bearbeite|deinstallier)/.test(text))
     return {text:'Dienste installierst oder verwaltest du im Bereich Dienste. Hier kann ich dir helfen, registrierte Apps zu finden und zu öffnen.'};
-  if (/^(alle apps|apps entdecken|zeige (mir )?(alle |meine )?apps)$/.test(text)) return showCatalog('',call,signal);
   return showCatalog(text.replace(/^(?:suche(?: nach)?|finde|such)\s+/,''),call,signal);
+}
+
+export async function decideChat(input,call,signal,activeId) {
+  return (await matchCommand(input,call,signal,activeId)) ?? localFallback(input,call,signal);
 }
 
 // The server selects from a fixed set; resolve live catalog IDs in the browser.

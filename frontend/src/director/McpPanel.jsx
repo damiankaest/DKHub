@@ -35,8 +35,8 @@ export function McpPanel({ service, locked, adminCall, privateCall }) {
   return <details className="service-more service-mcp">
     <summary>Assistent (MCP){probe.connected && <span className="official">Verbunden</span>}<Icon name="down" size={15} /></summary>
     {probe.state === 'disabled' && !probe.connected ? <p>Diese App kann MCP, es ist aber ausgeschaltet. Setze unter „Einstellungen ändern“ MCP_ENABLED auf 1.</p> : <>
-      <p>Mit einem Token der App kann der Assistent im Modus „Meine Apps“ ihre Daten lesen. Er trägt nichts ein und löscht nichts. Was er liest, geht an OpenAI.</p>
-      <form onSubmit={event => { event.preventDefault(); act('connect', 'Verbunden. Frag jetzt im Assistenten unter „Meine Apps“.'); }}>
+      <p>Mit einem Token der App soll der Assistent künftig ihre Daten lesen können. Im Moment ist das im Chat noch nicht möglich; der Zugang wird nur gespeichert. Der Assistent trägt nichts ein und löscht nichts.</p>
+      <form onSubmit={event => { event.preventDefault(); act('connect', 'Verbunden und gespeichert. Der Chat kann diese Daten noch nicht lesen.'); }}>
         <label className="director-label">Admin-Passwort für App-Daten<input type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} /></label>
         <label className="director-label">{probe.connected ? 'Neuer MCP-Token' : 'MCP-Token'}<input type="password" autoComplete="off" spellCheck={false} placeholder="aus der App, z. B. Settings → API Tokens" value={token} onChange={event => setToken(event.target.value)} /><small>Ein Token mit Leserecht (mcp:read) genügt.</small></label>
         <div className="service-actions">

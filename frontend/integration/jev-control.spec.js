@@ -1,7 +1,9 @@
 import { test, expect } from '@playwright/test';
 
+// Real FastAPI + Chromium, no model configured (see jev_server.py). The chat's commands run in the browser through
+// the Hub tools: native WebMCP when the browser has it, the local implementation otherwise.
 for (const native of [true,false]) {
-  test('Jev-only control, FastAPI to '+(native?'native WebMCP':'local Hub tools'),async({page})=>{
+  test('commands without a model, FastAPI to '+(native?'native WebMCP':'local Hub tools'),async({page})=>{
     if(!native) await page.addInitScript(()=>Object.defineProperty(document,'modelContext',{value:undefined}));
     // Spy on calls to Chromium, preserving its actual handles, execution, and return values.
     else await page.addInitScript(()=>{
@@ -11,28 +13,24 @@ for (const native of [true,false]) {
       Object.defineProperty(proto,'executeTool',{...Object.getOwnPropertyDescriptor(proto,'executeTool'),
         value:function(tool,...args){window.hubCalls.push(tool.name);return execute.call(this,tool,...args);}});
     });
+    const chatCalls=[];
+    page.on('request',r=>{if(/\/api\/(chat|assistant)\//.test(r.url())) chatCalls.push(r.url());});
     await page.goto('/');
     await page.getByRole('button',{name:'DKHub Chat öffnen',exact:true}).click();
     await expect(page.getByText(native?'WebMCP':'Hub-Werkzeuge',{exact:true})).toBeVisible();
-    await page.getByRole('button',{name:'KI-Chat',exact:true}).click();
-    await page.getByLabel('Admin-Passwort',{exact:true}).fill('fixture-admin');
+    await expect(page.getByLabel(/Passwort/)).toHaveCount(0);
     const thread=page.getByRole('log',{name:'Chatverlauf'});
-    async function say(text,tool) {
+    async function say(text) {
       const input=page.getByLabel('Nachricht an DKHub');
-      await input.fill(text);
-      const reply=page.waitForResponse(r=>r.url().endsWith('/api/chat/ai') && r.request().method()==='POST');
-      await input.press('Enter');
-      const response=await reply;
-      expect(response.status()).toBe(200);expect(await response.json()).toMatchObject({tool,engine:'jev'});
+      await input.fill(text);await input.press('Enter');
     }
-    await say('Bring mich bitte zur DKHub Demo.','dkhub_open_app');
+    await say('Öffne DKHub Demo');
     await expect(page).toHaveURL(/\/dkhub-demo$/);await expect(thread.getByText('Ich öffne DKHub Demo.')).toBeVisible();
-    await say('Was hatte ich vorhin offen?','dkhub_list_recent');
+    await say('Zuletzt geöffnet');
     await expect(thread.getByRole('button',{name:'DKHub Demo öffnen'})).toBeVisible();
-    await say('Schließe bitte die aktuelle Ansicht.','dkhub_close_active_app');
+    await say('Schließe die aktuelle App');
     await expect(page).toHaveURL(/\/$/);await expect(thread.getByText('Die Ansicht von DKHub Demo ist geschlossen.')).toBeVisible();
-    await say('Vielleicht das da?','none');
-    await expect(thread.getByText(/Was möchtest du im Hub tun/)).toBeVisible();
+    expect(chatCalls).toEqual([]);   // no server round trip for commands
     if(native) expect(await page.evaluate(()=>window.hubCalls)).toEqual([
       'dkhub_search_apps','dkhub_open_app','dkhub_list_recent','dkhub_search_apps','dkhub_close_active_app'
     ]);

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHubTools, TOOLS } from '../src/assistant/hubTools.js';
-import { decideChat, resolveAiReply } from '../src/chatDecision.js';
+import { decideChat, localFallback, matchCommand, resolveAiReply } from '../src/chatDecision.js';
 
 const apps = [
   {id:'a',name:'Wetter',category:'Zuhause',description:'Lokale Vorhersage',mode:'embed'},
@@ -82,4 +82,25 @@ test('DK product names accept word breaks; compound matches are suggestions only
   assert.equal((await ask('Bring mich bitte zu DK Coach.')).navigated,true);
   assert.deepEqual((await ask('Öffne die App für Platten')).ids,['c']);
   assert.deepEqual(f.changes,['coach']);
+});
+
+test('matchCommand answers only unambiguous commands; free text is not a command and never searches the catalog',async()=>{
+  const f=fixture();
+  const match=text=>matchCommand(text,f.call);
+  assert.equal((await match('Öffne Wetter')).navigated,true);
+  assert.deepEqual((await match('Zeige meine Favoriten')).ids,['c']);
+  assert.match((await match('hallo')).text,/Ich kann deine Apps suchen/);
+  // Free questions and unknown names: null, and no tool was called for them.
+  f.calls.length=0;
+  for (const text of ['Wie hat sich mein Bankdrücken entwickelt?','Wetter','Schallplatten','Öffne Unbekannt','Installiere Musik'])
+    assert.equal(await match(text),null,text);
+  assert.deepEqual(f.calls,[TOOLS.search]);   // only the name lookup of "Öffne Unbekannt"
+});
+
+test('the local fallback keeps the former behaviour for free text',async()=>{
+  const f=fixture();
+  assert.deepEqual((await localFallback('Schallplatten',f.call)).ids,['c']);
+  assert.match((await localFallback('Öffne Unbekannt',f.call)).text,/keine registrierte App/);
+  assert.match((await localFallback('Installiere Musik',f.call)).text,/Bereich Dienste/);
+  assert.deepEqual((await decideChat('Öffne Wetter',f.call)).navigated,true);
 });

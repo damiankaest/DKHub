@@ -7,7 +7,7 @@ const steps = [
   { title: 'Willkommen bei DKHub', targets: [], text: 'Hier liegen deine Apps und Links für zu Hause an einem Ort. Die kurze Tour zeigt dir in fünf Schritten, wo was ist.' },
   { title: 'Bibliothek und Favoriten', targets: ['favorites'], text: 'Alle Apps stehen nach Kategorien in der Bibliothek. Mit dem Stern auf einer Kachel merkst du dir Favoriten. Sie gelten für diesen Browser.' },
   { title: 'Dienste installieren und verwalten', targets: ['services', 'menu'], text: 'Unter „Dienste“ installierst du einfache Web-Apps aus Docker Hub und startest oder stoppst sie. Dafür muss die Dienstverwaltung auf dem Server eingeschaltet sein.' },
-  { title: 'DK-Assistent', targets: ['assistant'], text: 'Er findet und öffnet deine Apps. „Lokal“ funktioniert ohne Cloud. Der KI-Chat ist freiwillig und muss erst eingerichtet werden.' },
+  { title: 'DK-Assistent', targets: ['assistant'], text: 'Er findet und öffnet deine Apps. Schreib einfach los, zum Beispiel „Öffne Mealie“ oder „Meine Favoriten“. Das funktioniert ohne Cloud.' },
   { title: 'Themes und Einstellungen', targets: ['settings', 'menu'], text: 'In den Einstellungen wählst du ein Design. Ein aktiviertes Design gilt für alle Geräte. Dort kannst du auch diese Tour erneut starten.' },
 ];
 

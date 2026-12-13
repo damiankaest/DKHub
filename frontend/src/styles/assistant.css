@@ -27,11 +27,7 @@
 .assistant-identity p {margin-top:1px; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; color:var(--muted); font-size:.8rem}
 .assistant-head .icon-button {width:34px; min-height:36px; flex:none}
 .assistant-head .icon-button:disabled {opacity:.42}
-.assistant-modebar {display:flex; justify-content:space-between; align-items:center; gap:8px; flex:none; padding:12px 17px; border-bottom:1px solid var(--line)}
-.assistant-modes {display:inline-flex; padding:3px; gap:2px; border-radius:var(--r-sm); background:var(--bg); border:1px solid var(--line)}
-.assistant-modes button {display:flex; align-items:center; gap:6px; min-height:31px; padding:5px 9px; border-radius:calc(var(--r-sm) * .75); color:var(--muted); background:transparent; font-weight:650; font-size:.87rem}
-.assistant-modes button[aria-pressed=true] {color:var(--accent-ink); background:var(--surface); box-shadow:0 1px 4px #14252624}
-.assistant-modehint,.assistant-footnote,.assistant-access small,.composer-caption,.entry-author,.assistant-truncated {font-size:.8rem; color:var(--muted)}
+.assistant-footnote,.assistant-access small,.composer-caption,.entry-author,.assistant-truncated {font-size:.8rem; color:var(--muted)}
 .assistant-scroll {flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:var(--control-line) transparent; padding:22px clamp(15px,1.7vw,24px)}
 .assistant-welcome {margin:0 0 20px}
 .assistant-signal {overflow:hidden; border-radius:var(--r); height:clamp(75px,11vh,108px); background:var(--rail)}
@@ -83,7 +79,7 @@
 .assistant-footnote svg {color:var(--accent-ink)}
 .assistant-panel summary:focus-visible {outline:3px solid var(--accent-ink); outline-offset:3px}
 @media(max-width:959px) {
-  .assistant-head .icon-button,.assistant-modes button,.assistant-send {min-height:42px}
+  .assistant-head .icon-button,.assistant-send {min-height:42px}
   .assistant-head .icon-button,.assistant-send {width:42px}
   .assistant-scroll {padding:15px 17px}
   .assistant-access input,.assistant-composer textarea {font-size:16px}
@@ -93,7 +89,7 @@
   .assistant-sheet {width:100%; border:0}
 }
 @media(max-height:570px) {
-  .assistant-head,.assistant-modebar,.assistant-foot {padding-block:6px}
+  .assistant-head,.assistant-foot {padding-block:6px}
   .assistant-head {min-height:46px}
   .assistant-footnote {display:none}
   .assistant-composer textarea {min-height:28px}

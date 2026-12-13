@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { mockCatalog, toggle, say, log } from './assistantFixture.js';
+import { mockCatalog } from './assistantFixture.js';
 
 test.beforeEach(mockCatalog);
 const id = 'e'.repeat(32);
@@ -34,24 +34,4 @@ test('a service that offers MCP can be connected with a token, on a phone', asyn
   expect(header).toBe('secret');
   await expect(card.getByLabel('Neuer MCP-Token', { exact: false })).toHaveValue('');
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
-});
-
-test('the apps mode always asks for the password and shows what was read', async ({ page }) => {
-  let body, header;
-  await page.route('**/api/auth', route => route.fulfill({ json: { password_required: false } }));
-  await page.route('**/api/chat/apps', route => {
-    body = route.request().postDataJSON(); header = route.request().headers()['x-dkhub-admin'];
-    return route.fulfill({ json: { reply: 'Dein Rekord im Bankdrücken sind 80 kg.', app_ids: ['coach'], used: [{ app: 'LiftTrace', tool: 'get_records' }] } });
-  });
-  await page.goto('/');
-  await toggle(page).click();
-  await page.getByRole('button', { name: 'Meine Apps' }).click();
-  await expect(page.getByRole('button', { name: 'Welche Rekorde habe ich?' })).toBeDisabled();
-  await page.getByLabel('Admin-Passwort').fill('secret');
-  await say(page, 'Welche Rekorde habe ich?');
-  await expect(log(page)).toContainText('Dein Rekord im Bankdrücken sind 80 kg.');
-  await expect(log(page)).toContainText('Gelesen: LiftTrace · get_records');
-  await expect(log(page).getByRole('button', { name: 'DKCoach öffnen' })).toBeVisible();
-  expect(body).toEqual({ message: 'Welche Rekorde habe ich?', history: [] });
-  expect(header).toBe('secret');
 });

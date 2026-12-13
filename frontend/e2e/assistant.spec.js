@@ -47,27 +47,21 @@ test('phone dialog fits the viewport, keeps the composer reachable and returns t
   await toggle(page).click();await expect(log(page).getByText('Ich öffne DKCoach.')).toBeVisible();
 });
 
-test('AI and local threads stay separate; external suggestions require a click and passwords clear on close',async({page})=>{
+test('one chat: no mode switch, no password field, commands run without any server or model',async({page})=>{
   await fallback(page);
-  let attempts=0;const messages=[];
-  await page.route('**/api/chat/ai',r=>{
-    const body=r.request().postDataJSON();messages.push(body);attempts++;
-    expect(r.request().headers()['x-dkhub-admin']).toBe('test-only');
-    if(attempts===1) return r.fulfill({status:503,json:{}});
-    return r.fulfill({json:{reply:'Das Musikarchiv passt.',intent:'open',tool:'dkhub_open_app',app_ids:['music']}});
-  });
-  await page.goto('/');await toggle(page).click();await say(page,'Wiederholungen');
+  const serverCalls=[];
+  page.on('request',r=>{if(/\/api\/(chat|assistant|mcp)\//.test(r.url())) serverCalls.push(r.url());});
+  await page.goto('/');await toggle(page).click();
+  const panel=page.getByRole('complementary',{name:'DK-Assistent'});
+  for (const name of ['Lokal','KI-Chat','Meine Apps']) await expect(panel.getByRole('button',{name,exact:true})).toHaveCount(0);
+  await expect(panel.getByLabel(/Passwort/)).toHaveCount(0);
+  await expect(panel.getByRole('button',{name:'Nachricht senden'})).toBeDisabled();
+  await say(page,'Wiederholungen');                      // free text: local catalog search, one thread
   await expect(log(page).getByRole('button',{name:'DKCoach öffnen'})).toBeVisible();
-  await page.getByRole('button',{name:'KI-Chat',exact:true}).click();
-  await page.getByLabel('Admin-Passwort',{exact:true}).fill('test-only');
-  await say(page,'Wo sind meine Platten?');
-  await expect(log(page).getByText(/noch nicht eingerichtet/)).toBeVisible();
-  await log(page).getByRole('button',{name:'Erneut versuchen'}).click();
-  const link=log(page).getByRole('link',{name:'Musikarchiv im neuen Tab öffnen'});
-  await expect(link).toHaveAttribute('target','_blank');await expect(page).toHaveURL(/\/$/);
-  expect(messages[0].history).toEqual([]);expect(JSON.stringify(messages)).not.toContain('Wiederholungen');
-  await page.getByRole('button',{name:'Chat schließen'}).click();await toggle(page).click();
-  await expect(page.getByLabel('Admin-Passwort',{exact:true})).toHaveValue('');
-  await page.getByRole('button',{name:'Lokal',exact:true}).click();
-  await expect(log(page).getByText('Wiederholungen',{exact:true})).toBeVisible();
+  await say(page,'Öffne DKGarden');                       // unambiguous command
+  await expect(log(page).getByText('Ich öffne DKGarden.')).toBeVisible();
+  await expect(log(page).getByText('Wiederholungen',{exact:true})).toBeVisible();   // same thread, nothing lost
+  await say(page,'Öffne gibt-es-nicht');                  // an unknown name is no command: same answer as before
+  await expect(log(page).getByText(/keine registrierte App für „gibt-es-nicht“/)).toBeVisible();
+  expect(serverCalls).toEqual([]);
 });
