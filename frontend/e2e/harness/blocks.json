@@ -1,0 +1,100 @@
+{
+ "filled": [
+  {
+   "type": "line_chart",
+   "title": "Barbell Bench Press - Medium Grip: Höchstgewicht je Training",
+   "x": {
+    "label": "Datum",
+    "kind": "date"
+   },
+   "y": {
+    "label": "Gewicht",
+    "unit": null
+   },
+   "series": [
+    {
+     "name": "Höchstgewicht",
+     "points": [
+      {
+       "x": "2026-11-05",
+       "y": 50
+      },
+      {
+       "x": "2026-11-12",
+       "y": 55
+      },
+      {
+       "x": "2026-11-26",
+       "y": 57.5
+      }
+     ]
+    }
+   ],
+   "note": null
+  }
+ ],
+ "empty": [
+  {
+   "type": "text",
+   "text": "Für Barbell Bench Press - Medium Grip gibt es zwischen 2026-01-01 und 2026-01-31 keine Einträge."
+  }
+ ],
+ "ambiguous": [
+  {
+   "type": "choice",
+   "prompt": "Mehrere Übungen passen. Welche meinst du? Die Trefferliste ist begrenzt und kann unvollständig sein. Ein genauerer Name grenzt sie ein.",
+   "options": [
+    {
+     "id": "o1",
+     "label": "Barbell Bench Press - Medium Grip",
+     "hint": null
+    },
+    {
+     "id": "o2",
+     "label": "Barbell Guillotine Bench Press",
+     "hint": null
+    },
+    {
+     "id": "o3",
+     "label": "Barbell Incline Bench Press - Medium Grip",
+     "hint": null
+    },
+    {
+     "id": "o4",
+     "label": "Bench Press - Powerlifting",
+     "hint": null
+    },
+    {
+     "id": "o5",
+     "label": "Bench Press - With Bands",
+     "hint": null
+    },
+    {
+     "id": "o6",
+     "label": "Bench Press with Chains",
+     "hint": null
+    },
+    {
+     "id": "o7",
+     "label": "Close-Grip Barbell Bench Press",
+     "hint": null
+    },
+    {
+     "id": "o8",
+     "label": "Decline Barbell Bench Press",
+     "hint": null
+    },
+    {
+     "id": "o9",
+     "label": "Decline Dumbbell Bench Press",
+     "hint": null
+    },
+    {
+     "id": "o10",
+     "label": "Dumbbell Bench Press",
+     "hint": null
+    }
+   ]
+  }
+ ]
+}
