@@ -17,6 +17,7 @@ def fresh_accounts(tmp_path, monkeypatch):
     """Each test starts without accounts and without counted password failures."""
     import accounts
     monkeypatch.setenv("DKHUB_ACCOUNTS_FILE", str(tmp_path / "accounts.json"))
+    monkeypatch.setenv("DKHUB_APP_ACCESS_FILE", str(tmp_path / "app_access.json"))
     accounts.FAILURES.clear()
     yield
     accounts.FAILURES.clear()

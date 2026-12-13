@@ -179,6 +179,14 @@ def converse(payload: AppsChat, connections: list[dict], profile: str, config: d
     raise HTTPException(502, "Der Assistent kam zu keinem Ergebnis. Formuliere die Frage enger.")
 
 
+def service_address(service: dict, path: str) -> str:
+    """URL of a service container on this server. Only containers DKHub runs here ever receive a token."""
+    host = os.environ.get("DKDIRECTOR_BIND_IP", "")
+    if not service.get("host_port") or service.get("host_ip") != host:
+        raise HTTPException(409, "Der Dienst läuft gerade nicht.")
+    return f"http://{host}:{int(service['host_port'])}{path}"
+
+
 def build_router(director_request, load_apps) -> APIRouter:
     router = APIRouter()
 
@@ -191,12 +199,7 @@ def build_router(director_request, load_apps) -> APIRouter:
     def services() -> dict:
         return {item["id"]: item for item in director_request("/services")}
 
-    def address(service: dict, path: str) -> str:
-        host = os.environ.get("DKDIRECTOR_BIND_IP", "")
-        # Only containers DKHub runs on this server ever receive a token.
-        if not service.get("host_port") or service.get("host_ip") != host:
-            raise HTTPException(409, "Der Dienst läuft gerade nicht.")
-        return f"http://{host}:{int(service['host_port'])}{path}"
+    address = service_address
 
     def service(service_id: str) -> dict:
         if not SERVICE_ID.fullmatch(service_id):

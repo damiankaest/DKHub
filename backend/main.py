@@ -24,6 +24,7 @@ from admin_auth import authorize, authorize_member, authorize_privileged, passwo
 import accounts
 from themes import router as themes_router
 from mcp_assistant import build_router as mcp_router
+import app_access
 import mcp_assistant
 import forge
 from chat_ai import ChatRequest, respond
@@ -561,6 +562,7 @@ def forget_service(service_id: str, forge_project: str | None) -> None:
         store = mcp_assistant.load_store()
         if store["services"].pop(service_id, None) is not None:
             mcp_assistant.save_store(store)
+    app_access.forget_service(service_id)
     if forge_project:
         forge.forget_deployment(forge_project)
 
@@ -674,6 +676,7 @@ def director_action(service_id: str, action: str, request: Request, admin_passwo
 
 # director_request and list_apps are looked up per call, so tests can replace them.
 app.include_router(mcp_router(lambda *args: director_request(*args), lambda: list_apps()))
+app.include_router(app_access.build_router(lambda *args: director_request(*args)))
 app.include_router(forge_router(lambda *args: director_request(*args),
                                lambda: director_host(),
                                lambda service_id, name, image, url: save_service_tile(service_id, name, image, relink(url))))

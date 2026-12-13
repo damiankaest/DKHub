@@ -370,6 +370,8 @@ def build_router() -> APIRouter:
             data["users"] = [item for item in data["users"] if item["id"] != user_id]
             data["sessions"] = {key: value for key, value in data["sessions"].items() if value.get("user") != user_id}
             save(data)
+        import app_access  # Late: app_access imports this module.
+        app_access.forget_account(user_id)
         return {"ok": True}
 
     return router
