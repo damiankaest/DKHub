@@ -7,6 +7,8 @@ so a model or a mapper cannot smuggle markup or unbounded data into the chat.
     text        {type, text}
     line_chart  {type, title, x:{label, kind}, y:{label, unit}, series:[{name, points:[{x, y}]}], note?}
     choice      {type, prompt, options:[{id, label, hint?}]}
+    connect     {type, service_id, name, prompt}   the person pastes their own access for one service; the token
+                                                   goes straight to the hub, never through the model
 
 `choice` options carry only an id. What an id means (which tool call with which arguments) stays on the
 server, so a browser can only pick from what the server offered.
@@ -128,7 +130,19 @@ def _choice(block: dict) -> dict:
     return {"type": "choice", "prompt": _string(block.get("prompt"), "choice.prompt", 600), "options": clean}
 
 
-_KINDS = {"text": _text, "line_chart": _line_chart, "choice": _choice}
+SERVICE_ID = re.compile(r"^dkhub-[a-f0-9]{32}$")
+
+
+def _connect(block: dict) -> dict:
+    _only(block, {"type", "service_id", "name", "prompt"}, "connect")
+    ident = block.get("service_id")
+    if not isinstance(ident, str) or not SERVICE_ID.match(ident):
+        raise BlockError("connect.service_id: service id expected")
+    return {"type": "connect", "service_id": ident, "name": _string(block.get("name"), "connect.name"),
+            "prompt": _string(block.get("prompt"), "connect.prompt", 600)}
+
+
+_KINDS = {"text": _text, "line_chart": _line_chart, "choice": _choice, "connect": _connect}
 
 
 def validate_blocks(blocks: Any) -> list[dict]:

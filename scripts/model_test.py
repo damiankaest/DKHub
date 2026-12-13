@@ -26,8 +26,7 @@ sys.path[:0] = [str(ROOT / "backend"), str(ROOT / "scripts")]
 DATA = tempfile.mkdtemp(prefix="dkhub-model-test-")
 ADMIN_PASSWORD = secrets.token_urlsafe(12)
 for name, value in {"DKHUB_DATA_DIR": DATA, "DKHUB_ADMIN_PASSWORD": ADMIN_PASSWORD, "DKHUB_NO_AUTH": "0",
-                    "DKDIRECTOR_BIND_IP": "127.0.0.1", "DKHUB_ASSISTANT_DATA": "summary",
-                    "DKHUB_ASSISTANT_TOOLS": "LiftTrace:get_exercise_progress,LiftTrace:search_exercises,LiftTrace:log_set"}.items():
+                    "DKDIRECTOR_BIND_IP": "127.0.0.1", "DKHUB_ASSISTANT_DATA": "summary"}.items():
     os.environ[name] = value
 KEY = os.environ.get("OPENAI_API_KEY", "")
 for name in ("DKHUB_APPS_FILE", "DKHUB_SETTINGS_FILE", "DKHUB_MCP_FILE", "DKHUB_ACCOUNTS_FILE", "DKHUB_APP_ACCESS_FILE"):

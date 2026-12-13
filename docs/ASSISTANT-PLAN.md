@@ -161,3 +161,14 @@ Ein Werkzeug **ohne** Darstellungsprofil muss weiterhin eine **Textantwort** lie
 * **Grenzen dieses Tests:** je Szenario ein Durchlauf; kein Test mit Prompt-Injection in Werkzeugantworten, mit langen Gesprächen oder mit dem nicht auswählbaren Namen („Decline Barbell Bench Press“, siehe PR 2). Die Antworttexte der Modelle sind nicht deterministisch; der Test prüft Struktur und Werte, nicht den Wortlaut. Tokenlimit der Antwort (1000) reichte für beide Modelle.
 * **Bericht:** `docs/assistant-model-test.json` (Anfragen, Antworten, Werkzeugaufrufe, Tokens; nur synthetische Daten).
 * **Weiterhin offen:** Oberfläche „Konto → Verbindungen“; Wiederholung mit dem Hub-Dienst statt im selben Prozess; Mealie (PR 7); Aufräumen (PR 8).
+
+## Änderung nach PR 6: Werkzeuge automatisch, Verbinden im Chat
+
+Entscheidung der Betreiberin/des Betreibers: Es soll nichts pro Dienst von Hand eingetragen werden. Ändert **D2** wie folgt:
+
+* **Keine Erlaubnisliste mehr.** `DKHUB_ASSISTANT_TOOLS` entfällt. Das Modell bekommt alle **lesenden** Werkzeuge jedes Dienstes, den das Konto verbunden hat (aus `tools/list`, erkannt über Annotationen, dann Namensmuster). Schreibende/zerstörende Werkzeuge werden nie angeboten.
+* **Zustimmung = Verbinden.** Der Zugang wird einmal pro Konto und Dienst hergestellt; das gilt als Zustimmung, dass der Assistent dessen lesende Werkzeuge nutzt. `DKHUB_ASSISTANT_DATA=off` bleibt als Notschalter für den ganzen Hub; **Standard ist jetzt `summary`**.
+* **Verbinden im Chat.** Dienste, die laufen und MCP sprechen (Probe ohne Token, 5 Minuten gemerkt), aber nicht mit dem Konto verbunden sind, nennt der Server dem Modell als „nicht verbunden“. Es kann `verbinden(app)` aufrufen. Die Person sieht dann (a) als Admin mit vorhandenem gemeinsamen Token eine Bestätigung („Ja, mit meinem Konto verbinden“ / „Nein“; erst nach „Ja“ wird der Token ins Konto verschoben) oder (b) ein Passwortfeld für den eigenen Token (`connect`-Block). Der Token geht direkt an `/api/access/{id}/connect`, nie in den Chatverlauf oder zum Modell. Mitglieder bekommen den gemeinsamen Token nie angeboten.
+* **Ohne Profil kein Informationsverlust.** Antworten ohne Darstellungsprofil zeigt der Server der Person als Text (Listen zeilenweise), das Modell erhält eine generische Zusammenfassung (Größe, Feldnamen, erster/letzter Eintrag als Vorschau). Profile liefern weiter Diagramm und Auswahl.
+* **Noch nicht:** Dienste ohne MCP, nur mit REST/OpenAPI (kommt mit PR 7, Mealie); echter Token ohne eigene Eingabe ist nicht möglich, weil ihn der Dienst ausstellt; die Oberfläche „Konto → Verbindungen“.
+* **Geprüft (simuliert):** `test_assistant_chat.py` (16 Tests) und `e2e/chatServer.spec.js` (7 Tests). **Nicht** mit echtem Modell wiederholt.

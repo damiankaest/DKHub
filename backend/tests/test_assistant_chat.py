@@ -1,4 +1,4 @@
-"""/api/chat: account, allow-list, data mode, aggregates for the model, server-side choices, limits."""
+"""/api/chat: account, automatic tool discovery, data switch, summaries for the model, server-side choices, connecting in the chat, limits."""
 
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -44,6 +44,8 @@ class App(BaseHTTPRequestHandler):
                 name = params["arguments"].get("exercise_name")
                 if params["name"] == "get_exercise_progress":
                     text = json.dumps(fixture("progress_filled" if name == "Barbell Bench Press - Medium Grip" else "progress_ambiguous_partial"))
+                elif params["name"] == "get_workouts":
+                    text = json.dumps({"workouts": [{"date": "2026-12-10", "name": "Push", "sets": 12}, {"date": "2026-12-12", "name": "Pull", "sets": 14}]})
                 else:
                     text = RECORDS
                 result = {"content": [{"type": "text", "text": text}]}
@@ -51,6 +53,7 @@ class App(BaseHTTPRequestHandler):
                 result = {"tools": [
                     {"name": "get_exercise_progress", "description": "Progress", "inputSchema": {"type": "object", "properties": {"exercise_name": {"type": "string"}}}},
                     {"name": "get_records", "description": "Records", "inputSchema": {"type": "object", "properties": {}}},
+                    {"name": "get_workouts", "description": "Workouts", "inputSchema": {"type": "object", "properties": {}}},
                     {"name": "log_set", "description": "Write a set"},
                     {"name": "get_and_wipe", "description": "Looks like reading", "annotations": {"destructiveHint": True}}]}
             else:
@@ -94,9 +97,10 @@ def hub(monkeypatch, tmp_path):
     App.calls = []
     assistant_chat.RECENT.clear()
     assistant_chat.CHOICES.clear()
+    assistant_chat.MCP_SEEN.clear()
+    monkeypatch.delenv("DKHUB_ASSISTANT_DATA", raising=False)  # the default is on
     for name, value in {"DKHUB_ADMIN_PASSWORD": "env-secret", "DKHUB_NO_AUTH": "0", "DKDIRECTOR_BIND_IP": "127.0.0.1",
-                        "DKHUB_MCP_FILE": str(tmp_path / "mcp.json"), "DKHUB_ASSISTANT_DATA": "summary",
-                        "DKHUB_ASSISTANT_TOOLS": "LiftTrace:get_exercise_progress, LiftTrace:log_set, LiftTrace:get_and_wipe"}.items():
+                        "DKHUB_MCP_FILE": str(tmp_path / "mcp.json")}.items():
         monkeypatch.setenv(name, value)
     monkeypatch.setattr(main, "CATALOG", tmp_path / "apps.json")
     monkeypatch.setattr(assistant_chat.settings, "config", lambda: {"enabled": True, "openai_key": "sk-test", "openai_model": "m"})
@@ -131,7 +135,7 @@ def test_the_chat_needs_an_account_and_a_model(hub, monkeypatch):
 
 def test_with_data_off_no_tool_is_offered_and_no_app_is_called(hub, monkeypatch):
     connect(hub["damian"], "token-of-damian")
-    monkeypatch.delenv("DKHUB_ASSISTANT_DATA")  # the default
+    monkeypatch.setenv("DKHUB_ASSISTANT_DATA", "off")  # the hub-wide emergency switch
     model = Model(says("Ich habe keinen Zugriff auf deine Apps."))
     answer = talk(hub["damian"], model, monkeypatch).json()
     assert answer["data"] == "off" and answer["blocks"][0]["text"].startswith("Ich habe keinen Zugriff")
@@ -153,17 +157,17 @@ def test_summary_mode_shows_the_person_the_chart_and_gives_the_model_only_aggreg
     assert App.calls == [("Damian", "get_exercise_progress", {"exercise_name": "Barbell Bench Press - Medium Grip"})]
 
 
-def test_only_allow_listed_reading_tools_are_offered(hub, monkeypatch):
+def test_every_reading_tool_is_offered_without_any_list_and_writing_tools_never(hub, monkeypatch):
     connect(hub["damian"], "token-of-damian")
     model = Model(says("ok"))
     talk(hub["damian"], model, monkeypatch)
-    # get_records is not on the list; log_set and get_and_wipe are, but they could write or delete.
-    assert [t["name"].split("__")[1] for t in model.bodies[0]["tools"]] == ["get_exercise_progress"]
+    # Nothing was configured. log_set could write and get_and_wipe says it destroys, so neither is offered.
+    assert [t["name"].split("__")[1] for t in model.bodies[0]["tools"]] == ["get_exercise_progress", "get_records", "get_workouts"]
 
 
 def test_a_tool_the_model_invents_or_that_was_not_offered_is_not_called(hub, monkeypatch):
     connect(hub["damian"], "token-of-damian")
-    model = Model(asks("a0__log_set", {"x": 1}), asks("a0__get_records", {}, "c2"), says("Fertig."))
+    model = Model(asks("a0__log_set", {"x": 1}), asks("a0__get_and_wipe", {}, "c2"), says("Fertig."))
     talk(hub["damian"], model, monkeypatch)
     assert App.calls == []
     assert "nicht verfügbar" in json.dumps(model.bodies[1], ensure_ascii=False)
@@ -173,7 +177,8 @@ def test_two_accounts_get_their_own_data_and_a_person_without_connection_gets_no
     connect(hub["damian"], "token-of-damian")
     lena_model = Model(says("Ohne Verbindung."))
     talk(hub["lena"], lena_model, monkeypatch)
-    assert "tools" not in lena_model.bodies[0]
+    assert [t["name"] for t in lena_model.bodies[0]["tools"]] == ["verbinden"]  # she can only be asked to connect
+    assert App.calls == []
     connect(hub["lena"], "token-of-lena!")
     for headers in (hub["damian"], hub["lena"]):
         model = Model(lambda body: asks(tool_name(body, "get_exercise_progress"), {"exercise_name": "Barbell Bench Press - Medium Grip"})(body), says("."))
@@ -209,13 +214,60 @@ def test_a_choice_is_refused_when_data_access_was_switched_off_meanwhile(hub, mo
     assert App.calls == []
 
 
-def test_a_tool_without_profile_is_shown_as_text_and_the_model_does_not_see_it(hub, monkeypatch):
+def test_a_tool_without_profile_still_answers_with_text_and_a_generic_summary(hub, monkeypatch):
     connect(hub["damian"], "token-of-damian")
-    monkeypatch.setenv("DKHUB_ASSISTANT_TOOLS", "LiftTrace:get_records")
     model = Model(lambda body: asks(tool_name(body, "get_records"), {})(body), says("Hier ist es."))
     answer = talk(hub["damian"], model, monkeypatch).json()
     assert answer["blocks"][1] == {"type": "text", "text": RECORDS}
-    assert RECORDS not in json.dumps(model.bodies[1], ensure_ascii=False)
+    assert "Die Person sieht die Antwort selbst" in json.dumps(model.bodies[1], ensure_ascii=False)
+
+
+def test_a_list_without_profile_is_shown_line_by_line_and_the_model_gets_size_and_a_preview(hub, monkeypatch):
+    connect(hub["damian"], "token-of-damian")
+    model = Model(lambda body: asks(tool_name(body, "get_workouts"), {})(body), says("Zuletzt Pull."))
+    answer = talk(hub["damian"], model, monkeypatch, "Was war mein letztes Workout?").json()
+    assert answer["blocks"][1]["text"].splitlines() == ["2 Einträge:", "• date: 2026-12-10, name: Push, sets: 12", "• date: 2026-12-12, name: Pull, sets: 14"]
+    sent = json.dumps(model.bodies[1], ensure_ascii=False)
+    assert "2 Einträge mit den Feldern date, name, sets" in sent and "Letzter: date: 2026-12-12" in sent
+
+
+def test_a_missing_connection_is_asked_for_in_the_chat_with_a_field_for_the_token(hub, monkeypatch):
+    model = Model(lambda body: asks("verbinden", {"app": "LiftTrace"})(body), says("Ich warte auf deinen Zugang."))
+    answer = talk(hub["lena"], model, monkeypatch, "Was war mein letztes Workout?").json()
+    connect_block = answer["blocks"][1]
+    assert connect_block == {"type": "connect", "service_id": SERVICE, "name": "LiftTrace", "prompt": connect_block["prompt"]}
+    assert "token" not in json.dumps(model.bodies[1]).lower().replace("tokens", "")
+    assert App.calls == []
+
+
+def test_the_admin_confirms_the_old_shared_access_in_the_chat_and_nobody_else_gets_it(hub, monkeypatch):
+    import mcp_assistant
+    mcp_assistant.save_store({"services": {SERVICE: {"token": "token-of-damian", "path": "/api/mcp", "image": "traceapps/lifttrace:1",
+                                                      "name": "LiftTrace", "tools": [{"name": "get_workouts", "description": "Workouts"}]}}})
+    ask = lambda body: asks("verbinden", {"app": "LiftTrace"})(body)
+    lena = talk(hub["lena"], Model(ask, says("Warte.")), monkeypatch).json()["blocks"][1]
+    assert lena["type"] == "connect"  # a member is never offered the shared token
+    damian = talk(hub["damian"], Model(ask, says("Warte.")), monkeypatch).json()["blocks"][1]
+    assert damian["type"] == "choice" and [o["label"][:2] for o in damian["options"]] == ["Ja", "Ne"]
+    assert mcp_assistant.load_store()["services"].get(SERVICE)  # nothing moved until the person agreed
+    done = client.post("/api/chat/choose", headers=hub["damian"], json={"id": damian["options"][0]["id"]})
+    assert done.status_code == 200 and "verbunden" in done.json()["blocks"][0]["text"]
+    assert not mcp_assistant.load_store()["services"].get(SERVICE)
+    assert client.post(f"/api/access/{SERVICE}/status", headers=hub["lena"]).json()["connected"] is False
+
+
+def test_declining_connects_nothing(hub, monkeypatch):
+    import mcp_assistant
+    mcp_assistant.save_store({"services": {SERVICE: {"token": "token-of-damian", "path": "/api/mcp", "image": "traceapps/lifttrace:1",
+                                                      "name": "LiftTrace", "tools": []}}})
+    block = talk(hub["damian"], Model(asks("verbinden", {"app": "LiftTrace"}), says("Warte.")), monkeypatch).json()["blocks"][1]
+    answer = client.post("/api/chat/choose", headers=hub["damian"], json={"id": block["options"][1]["id"]})
+    assert answer.status_code == 200 and mcp_assistant.load_store()["services"].get(SERVICE)
+
+
+def test_asking_to_connect_an_unknown_app_does_nothing(hub, monkeypatch):
+    answer = talk(hub["lena"], Model(asks("verbinden", {"app": "Gibt es nicht"}), says("Hm.")), monkeypatch).json()
+    assert [b["type"] for b in answer["blocks"]] == ["text"]
 
 
 def test_each_person_has_a_limit(hub, monkeypatch):

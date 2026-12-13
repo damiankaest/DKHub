@@ -74,3 +74,25 @@ test('commands still run in the browser without a server call, even when signed 
   await expect(log(page).getByText(/Ich öffne DKGarden/)).toBeVisible();
   expect(calls).toEqual([]);
 });
+
+test('a connect block sends the token only to the hub and never into the chat', async ({ page }) => {
+  await open(page);
+  const service = 'dkhub-' + 'b'.repeat(32);
+  let sent;
+  const chats = [];
+  await page.route('**/api/chat', r => { chats.push(r.request().postDataJSON()); return r.fulfill({ json: { blocks: [{ type: 'text', text: 'Ich warte auf deinen Zugang.' },
+    { type: 'connect', service_id: service, name: 'LiftTrace', prompt: 'Damit ich lesen darf, brauche ich deinen Zugang zu LiftTrace.' }], used: [], data: 'summary' } }); });
+  await page.route(`**/api/access/${service}/connect`, async route => {
+    sent = route.request().postDataJSON();
+    await route.fulfill({ json: { connected: true, tools: [] } });
+  });
+  await say(page, 'Was war mein letztes Workout?');
+  const field = log(page).getByLabel('Zugang zu LiftTrace');
+  await expect(field).toHaveAttribute('type', 'password');
+  await field.fill('lt_pat_geheim123');
+  await log(page).getByRole('button', { name: 'LiftTrace verbinden' }).click();
+  await expect(log(page).getByText('LiftTrace ist verbunden. Frag mich noch einmal.')).toBeVisible();
+  expect(sent).toEqual({ token: 'lt_pat_geheim123' });
+  await say(page, 'Und jetzt?');
+  expect(JSON.stringify(chats)).not.toContain('lt_pat_geheim123');
+});

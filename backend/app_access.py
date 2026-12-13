@@ -108,6 +108,36 @@ def describe_tools(tools: list[dict]) -> list[dict]:
             for tool in tools if tool.get("name")]
 
 
+def legacy_service(service_id: str) -> dict | None:
+    """The old hub-wide connection of this service, if one still exists."""
+    return mcp_assistant.load_store()["services"].get(service_id)
+
+
+def adopt_legacy_token(user: dict, item: dict) -> dict:
+    """Move the hub-wide token of a service into the admin's own account. Afterwards it is no longer hub-wide:
+    the old store forgets it and no other account can use it. Callers must have asked the person first."""
+    if user["role"] != "admin":
+        raise HTTPException(403, "Nur ein Admin kann den bisherigen gemeinsamen Zugang übernehmen.")
+    with mcp_assistant.STORE_LOCK:
+        old = mcp_assistant.load_store()
+        legacy = old["services"].get(item["id"])
+        if not legacy:
+            raise HTTPException(404, "Für diesen Dienst gibt es keinen gemeinsamen Zugang.")
+        if legacy.get("image") != item.get("image"):
+            raise HTTPException(409, "Der Dienst wurde ausgetauscht. Der alte Zugang gilt dafür nicht mehr.")
+        entry = {"token": legacy["token"], "path": legacy.get("path", "/api/mcp"), "image": legacy.get("image"),
+                 "name": legacy.get("name"), "tools": [
+                     {"name": t["name"], "description": t.get("description", ""), "schema": t.get("schema"), "annotations": {}}
+                     for t in legacy.get("tools", [])]}
+        with LOCK:
+            data = load()
+            data["grants"].setdefault(item["id"], {})[user["id"]] = entry
+            save(data)
+        del old["services"][item["id"]]
+        mcp_assistant.save_store(old)
+    return entry
+
+
 class Connect(BaseModel):
     token: str = Field(min_length=8, max_length=500, pattern=r"^[!-~]+$")
     path: str = Field(default="/api/mcp", max_length=200, pattern=r"^/[A-Za-z0-9._~/-]*$")
@@ -167,32 +197,9 @@ def build_router(director_request) -> APIRouter:
 
     @router.post("/{service_id}/adopt-legacy")
     def adopt_legacy(service_id: str, payload: Adopt, user: dict = Depends(person)):
-        """An admin moves the hub-wide token of this service into their own account, once and on purpose.
-
-        Afterwards it is no longer hub-wide: the old store forgets it and no other account can use it.
-        """
-        if user["role"] != "admin":
-            raise HTTPException(403, "Nur ein Admin kann den bisherigen gemeinsamen Zugang übernehmen.")
+        """An admin moves the hub-wide token of this service into their own account, once and on purpose."""
         if not payload.confirm:
             raise HTTPException(422, "Bestätige, dass der gemeinsame Zugang nur noch zu deinem Konto gehören soll.")
-        item = service(service_id)
-        with mcp_assistant.STORE_LOCK:
-            old = mcp_assistant.load_store()
-            legacy = old["services"].get(service_id)
-            if not legacy:
-                raise HTTPException(404, "Für diesen Dienst gibt es keinen gemeinsamen Zugang.")
-            if legacy.get("image") != item.get("image"):
-                raise HTTPException(409, "Der Dienst wurde ausgetauscht. Der alte Zugang gilt dafür nicht mehr.")
-            entry = {"token": legacy["token"], "path": legacy.get("path", "/api/mcp"), "image": legacy.get("image"),
-                     "name": legacy.get("name"), "tools": [
-                         {"name": t["name"], "description": t.get("description", ""), "schema": t.get("schema"), "annotations": {}}
-                         for t in legacy.get("tools", [])]}
-            with LOCK:
-                data = load()
-                data["grants"].setdefault(service_id, {})[user["id"]] = entry
-                save(data)
-            del old["services"][service_id]
-            mcp_assistant.save_store(old)
-        return public(entry)
+        return public(adopt_legacy_token(user, service(service_id)))
 
     return router
