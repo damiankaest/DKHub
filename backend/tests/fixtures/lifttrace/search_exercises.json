@@ -1,0 +1,114 @@
+{
+  "_meta": {
+    "lifttrace_version": "1.4.0",
+    "image_digest": "sha256:f19b28299b77d5cc81ba96aba54549b4f8b619d3173728c54caf817e982a7968",
+    "image_revision": "bfde1fef9c8c38508197cd679ad646f3385ec5d8",
+    "synthetic": true,
+    "exercise_ids_in_this_run": "omitted (differ per instance)"
+  },
+  "data": {
+    "exercises": [
+      {
+        "exercise_id": 45,
+        "name": "Barbell Bench Press - Medium Grip",
+        "category": "chest",
+        "equipment": [
+          "Barbell"
+        ],
+        "load_type": null,
+        "set_type": null
+      },
+      {
+        "exercise_id": 51,
+        "name": "Barbell Guillotine Bench Press",
+        "category": "chest",
+        "equipment": [
+          "Barbell"
+        ],
+        "load_type": null,
+        "set_type": null
+      },
+      {
+        "exercise_id": 54,
+        "name": "Barbell Incline Bench Press - Medium Grip",
+        "category": "chest",
+        "equipment": [
+          "Barbell"
+        ],
+        "load_type": null,
+        "set_type": null
+      },
+      {
+        "exercise_id": 74,
+        "name": "Bench Press - Powerlifting",
+        "category": "arms",
+        "equipment": [
+          "Barbell"
+        ],
+        "load_type": null,
+        "set_type": null
+      },
+      {
+        "exercise_id": 75,
+        "name": "Bench Press - With Bands",
+        "category": "chest",
+        "equipment": [
+          "Bands"
+        ],
+        "load_type": null,
+        "set_type": null
+      },
+      {
+        "exercise_id": 76,
+        "name": "Bench Press with Chains",
+        "category": "arms",
+        "equipment": [
+          "Barbell"
+        ],
+        "load_type": null,
+        "set_type": null
+      },
+      {
+        "exercise_id": 173,
+        "name": "Close-Grip Barbell Bench Press",
+        "category": "arms",
+        "equipment": [
+          "Barbell"
+        ],
+        "load_type": null,
+        "set_type": null
+      },
+      {
+        "exercise_id": 197,
+        "name": "Decline Barbell Bench Press",
+        "category": "chest",
+        "equipment": [
+          "Barbell"
+        ],
+        "load_type": null,
+        "set_type": null
+      },
+      {
+        "exercise_id": 200,
+        "name": "Decline Dumbbell Bench Press",
+        "category": "chest",
+        "equipment": [
+          "Dumbbell"
+        ],
+        "load_type": null,
+        "set_type": null
+      },
+      {
+        "exercise_id": 224,
+        "name": "Dumbbell Bench Press",
+        "category": "chest",
+        "equipment": [
+          "Dumbbell"
+        ],
+        "load_type": null,
+        "set_type": null
+      }
+    ],
+    "count": 10
+  }
+}

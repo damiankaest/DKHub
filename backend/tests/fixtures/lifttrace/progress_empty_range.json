@@ -1,0 +1,15 @@
+{
+  "_meta": {
+    "lifttrace_version": "1.4.0",
+    "image_digest": "sha256:f19b28299b77d5cc81ba96aba54549b4f8b619d3173728c54caf817e982a7968",
+    "image_revision": "bfde1fef9c8c38508197cd679ad646f3385ec5d8",
+    "synthetic": true,
+    "exercise_ids_in_this_run": "omitted (differ per instance)"
+  },
+  "data": {
+    "exercise_name": "Barbell Bench Press - Medium Grip",
+    "start": "2026-01-01",
+    "end": "2026-01-31",
+    "progress": []
+  }
+}

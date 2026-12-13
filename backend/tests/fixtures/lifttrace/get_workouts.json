@@ -1,0 +1,422 @@
+{
+  "_meta": {
+    "lifttrace_version": "1.4.0",
+    "image_digest": "sha256:f19b28299b77d5cc81ba96aba54549b4f8b619d3173728c54caf817e982a7968",
+    "image_revision": "bfde1fef9c8c38508197cd679ad646f3385ec5d8",
+    "synthetic": true,
+    "exercise_ids_in_this_run": "omitted (differ per instance)"
+  },
+  "data": {
+    "start": "2026-10-01",
+    "end": "2026-11-30",
+    "workouts": [
+      {
+        "date": "2026-10-20",
+        "logged": true,
+        "name": null,
+        "completed": false,
+        "duration_min": null,
+        "exercises": [
+          {
+            "exercise_id": 197,
+            "exercise_name": "Decline Barbell Bench Press",
+            "superset_id": null,
+            "set_type": null,
+            "sets": [
+              {
+                "reps": 8,
+                "weight": 40,
+                "completed": true,
+                "warmup": true,
+                "rpe": null,
+                "duration_sec": null
+              },
+              {
+                "reps": 8,
+                "weight": 60,
+                "completed": true,
+                "warmup": false,
+                "rpe": 7,
+                "duration_sec": null
+              },
+              {
+                "reps": 8,
+                "weight": 60,
+                "completed": true,
+                "warmup": false,
+                "rpe": 7.5,
+                "duration_sec": null
+              },
+              {
+                "reps": 8,
+                "weight": 57.5,
+                "completed": true,
+                "warmup": false,
+                "rpe": 8,
+                "duration_sec": null
+              }
+            ]
+          }
+        ],
+        "session_seq": 0
+      },
+      {
+        "date": "2026-10-27",
+        "logged": true,
+        "name": null,
+        "completed": false,
+        "duration_min": null,
+        "exercises": [
+          {
+            "exercise_id": 197,
+            "exercise_name": "Decline Barbell Bench Press",
+            "superset_id": null,
+            "set_type": null,
+            "sets": [
+              {
+                "reps": 8,
+                "weight": 40,
+                "completed": true,
+                "warmup": true,
+                "rpe": null,
+                "duration_sec": null
+              },
+              {
+                "reps": 8,
+                "weight": 62.5,
+                "completed": true,
+                "warmup": false,
+                "rpe": 7,
+                "duration_sec": null
+              },
+              {
+                "reps": 7,
+                "weight": 62.5,
+                "completed": true,
+                "warmup": false,
+                "rpe": 8,
+                "duration_sec": null
+              }
+            ]
+          }
+        ],
+        "session_seq": 0
+      },
+      {
+        "date": "2026-11-03",
+        "logged": true,
+        "name": null,
+        "completed": false,
+        "duration_min": null,
+        "exercises": [
+          {
+            "exercise_id": 197,
+            "exercise_name": "Decline Barbell Bench Press",
+            "superset_id": null,
+            "set_type": null,
+            "sets": [
+              {
+                "reps": 6,
+                "weight": 65,
+                "completed": true,
+                "warmup": false,
+                "rpe": 8,
+                "duration_sec": null
+              },
+              {
+                "reps": 6,
+                "weight": 65,
+                "completed": true,
+                "warmup": false,
+                "rpe": 8.5,
+                "duration_sec": null
+              },
+              {
+                "reps": 8,
+                "weight": 60,
+                "completed": true,
+                "warmup": false,
+                "rpe": null,
+                "duration_sec": null
+              }
+            ]
+          }
+        ],
+        "session_seq": 0
+      },
+      {
+        "date": "2026-11-05",
+        "logged": true,
+        "name": null,
+        "completed": false,
+        "duration_min": null,
+        "exercises": [
+          {
+            "exercise_id": 45,
+            "exercise_name": "Barbell Bench Press - Medium Grip",
+            "superset_id": null,
+            "set_type": null,
+            "sets": [
+              {
+                "reps": 8,
+                "weight": 50,
+                "completed": true,
+                "warmup": false,
+                "rpe": 7,
+                "duration_sec": null
+              },
+              {
+                "reps": 8,
+                "weight": 50,
+                "completed": true,
+                "warmup": false,
+                "rpe": 7.5,
+                "duration_sec": null
+              }
+            ]
+          }
+        ],
+        "session_seq": 0
+      },
+      {
+        "date": "2026-11-10",
+        "logged": true,
+        "name": null,
+        "completed": false,
+        "duration_min": null,
+        "exercises": [
+          {
+            "exercise_id": 197,
+            "exercise_name": "Decline Barbell Bench Press",
+            "superset_id": null,
+            "set_type": null,
+            "sets": [
+              {
+                "reps": 8,
+                "weight": 45,
+                "completed": true,
+                "warmup": true,
+                "rpe": null,
+                "duration_sec": null
+              },
+              {
+                "reps": 8,
+                "weight": 65,
+                "completed": true,
+                "warmup": false,
+                "rpe": 7,
+                "duration_sec": null
+              },
+              {
+                "reps": 5,
+                "weight": 67.5,
+                "completed": false,
+                "warmup": false,
+                "rpe": null,
+                "duration_sec": null
+              }
+            ]
+          }
+        ],
+        "session_seq": 0
+      },
+      {
+        "date": "2026-11-12",
+        "logged": true,
+        "name": null,
+        "completed": false,
+        "duration_min": null,
+        "exercises": [
+          {
+            "exercise_id": 45,
+            "exercise_name": "Barbell Bench Press - Medium Grip",
+            "superset_id": null,
+            "set_type": null,
+            "sets": [
+              {
+                "reps": 8,
+                "weight": 52.5,
+                "completed": true,
+                "warmup": false,
+                "rpe": 7.5,
+                "duration_sec": null
+              },
+              {
+                "reps": 6,
+                "weight": 55,
+                "completed": true,
+                "warmup": false,
+                "rpe": 8,
+                "duration_sec": null
+              }
+            ]
+          }
+        ],
+        "session_seq": 0
+      },
+      {
+        "date": "2026-11-17",
+        "logged": true,
+        "name": null,
+        "completed": false,
+        "duration_min": null,
+        "exercises": [
+          {
+            "exercise_id": 197,
+            "exercise_name": "Decline Barbell Bench Press",
+            "superset_id": null,
+            "set_type": null,
+            "sets": [
+              {
+                "reps": 6,
+                "weight": 67.5,
+                "completed": true,
+                "warmup": false,
+                "rpe": 8,
+                "duration_sec": null
+              },
+              {
+                "reps": 6,
+                "weight": 67.5,
+                "completed": true,
+                "warmup": false,
+                "rpe": 8.5,
+                "duration_sec": null
+              },
+              {
+                "reps": 3,
+                "weight": 70,
+                "completed": false,
+                "warmup": false,
+                "rpe": null,
+                "duration_sec": null
+              }
+            ]
+          }
+        ],
+        "session_seq": 0
+      },
+      {
+        "date": "2026-11-24",
+        "logged": true,
+        "name": null,
+        "completed": false,
+        "duration_min": null,
+        "exercises": [
+          {
+            "exercise_id": 197,
+            "exercise_name": "Decline Barbell Bench Press",
+            "superset_id": null,
+            "set_type": null,
+            "sets": [
+              {
+                "reps": 5,
+                "weight": 70,
+                "completed": true,
+                "warmup": false,
+                "rpe": 8.5,
+                "duration_sec": null
+              },
+              {
+                "reps": 5,
+                "weight": 70,
+                "completed": true,
+                "warmup": false,
+                "rpe": 9,
+                "duration_sec": null
+              },
+              {
+                "reps": 8,
+                "weight": 65,
+                "completed": true,
+                "warmup": false,
+                "rpe": null,
+                "duration_sec": null
+              }
+            ]
+          }
+        ],
+        "session_seq": 0
+      },
+      {
+        "date": "2026-11-26",
+        "logged": true,
+        "name": null,
+        "completed": false,
+        "duration_min": null,
+        "exercises": [
+          {
+            "exercise_id": 45,
+            "exercise_name": "Barbell Bench Press - Medium Grip",
+            "superset_id": null,
+            "set_type": null,
+            "sets": [
+              {
+                "reps": 6,
+                "weight": 57.5,
+                "completed": true,
+                "warmup": false,
+                "rpe": 8,
+                "duration_sec": null
+              },
+              {
+                "reps": 8,
+                "weight": 55,
+                "completed": true,
+                "warmup": false,
+                "rpe": null,
+                "duration_sec": null
+              }
+            ]
+          }
+        ],
+        "session_seq": 0
+      },
+      {
+        "date": "2026-11-28",
+        "logged": true,
+        "name": null,
+        "completed": false,
+        "duration_min": null,
+        "exercises": [
+          {
+            "exercise_id": 197,
+            "exercise_name": "Decline Barbell Bench Press",
+            "superset_id": null,
+            "set_type": null,
+            "sets": [
+              {
+                "reps": 4,
+                "weight": 72.5,
+                "completed": true,
+                "warmup": false,
+                "rpe": 9,
+                "duration_sec": null
+              },
+              {
+                "reps": 4,
+                "weight": 72.5,
+                "completed": true,
+                "warmup": false,
+                "rpe": 9,
+                "duration_sec": null
+              },
+              {
+                "reps": 6,
+                "weight": 67.5,
+                "completed": true,
+                "warmup": false,
+                "rpe": 8,
+                "duration_sec": null
+              }
+            ]
+          }
+        ],
+        "session_seq": 0
+      }
+    ],
+    "count": 10,
+    "total": 10,
+    "truncated": false
+  }
+}

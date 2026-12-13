@@ -12,8 +12,8 @@ Grundlage: `docs/ASSISTANT-ANALYSE.md`. Stand: 2026-12-13. **V** = im Code oder 
 
 ## Prüfbefunde, die den Plan bestimmen (V)
 
-* LiftTrace `get_exercise_progress` sucht den Namen als **Teilstring**; selbst der exakte Name „Barbell Bench Press“ liefert `{ambiguous: true, candidates: [7 Namen]}`. Bei Eindeutigkeit kommt `{exercise_name, start, end, progress: [...]}` (`structuredContent`).
-* Das Konto des Betreibers hat für Bankdrücken **keine** Einträge (`progress: []`). Die Feldnamen innerhalb von `progress[]` sind **nicht verifiziert** (**A**: laut Beschreibung Datum, Maximalgewicht, Gesamtvolumen, Arbeitssätze, mittlere RPE).
+* LiftTrace `get_exercise_progress` sucht den Namen als **Teilstring** (ohne Vorrang für exakte Treffer, höchstens 10 Treffer) und hat **keinen ID-Parameter**. Ein Name, der Teil eines anderen Katalognamens ist, ist über dieses Werkzeug **nicht auswählbar**. Gemessen in PR 2, siehe unten.
+* Das Konto des Betreibers hat für Bankdrücken **keine** Einträge (`progress: []`). Die Feldnamen in `progress[]` sind in PR 2 an echten Daten **verifiziert**.
 * Mealie: `GET /api/households/mealplans?start_date&end_date` liefert eine Seitenstruktur; Felder eines Eintrags nicht verifiziert (**A**).
 * Der bestehende Token in `mcp.json` ist **hubweit**.
 
@@ -32,15 +32,15 @@ Grundlage: `docs/ASSISTANT-ANALYSE.md`. Stand: 2026-12-13. **V** = im Code oder 
 
 Danach: Schreibaktionen mit Bestätigung, gespeicherte Gespräche, Streaming, weitere Karten.
 
-## Datenfelder (Stand der Annahmen, nach PR 2 zu korrigieren)
+## Datenfelder (nach PR 2 korrigiert)
 
 | Feld | Diagramm (DKHub direkt) | Modell: `summary` |
 | --- | --- | --- |
 | Übungsname (Katalog) | ja | ja |
-| Datum je Einheit (**A**) | ja | nur erstes und letztes |
-| Maximalgewicht je Einheit (**A**) | ja | erstes, letztes, Höchstwert, Änderung, Anzahl Einheiten |
-| Gesamtvolumen (**A**) | optional | nein |
-| Arbeitssätze, RPE (**A**) | nein | nein |
+| Datum `date` je Einheit | ja | nur erstes und letztes |
+| Maximalgewicht `maxWeight` je Einheit | ja | erstes, letztes, Höchstwert, Änderung, Anzahl Einheiten |
+| Gesamtvolumen `totalVolume` | optional | nein |
+| Arbeitssätze `sets`, `avgRpe` | nein | nein |
 | Notizen, Workout-Namen, Körperwerte, Fotos, Konto-ID, Token | nein | **nie** |
 
 ## PR 1: Ergebnis
@@ -48,3 +48,56 @@ Danach: Schreibaktionen mit Bestätigung, gespeicherte Gespräche, Streaming, we
 * **Geändert:** `frontend/src/HubChat.jsx`, `assistant/useAssistantChat.js`, `assistant/AssistantMessages.jsx`, `chatDecision.js` (`matchCommand`, `localFallback`, `decideChat` als Kombination), `styles/assistant.css`, Tour- und MCP-Karten-Texte, README.
 * **Entfernt:** `assistant/AppsAccess.jsx`, Modusleiste, Zugangsfelder im Chat.
 * **Vorübergehend nicht über die Chat-Oberfläche erreichbar:** freie Sprache und Empfehlungen mit Modell („KI-Chat“, Jev/OpenAI), Lesen von App-Daten („Meine Apps“, MCP), Bearbeiten des Profils „Über mich“, Anzeige der Anbieter-Herkunft („Jev“, „Gelesen: …“). Die Endpunkte `/api/chat/ai`, `/api/chat/apps`, `/api/assistant/profile*` und die Einstellungen bleiben bestehen.
+
+## PR 2: Ergebnis (LiftTrace-Testinstanz)
+
+**Getestet:** LiftTrace **1.4.0**, Image `traceapps/lifttrace`, Digest `sha256:f19b28299b77d5cc81ba96aba54549b4f8b619d3173728c54caf817e982a7968`, Revision `bfde1fef9c8c38508197cd679ad646f3385ec5d8`. **Echte App, synthetische Daten.** Abruf über `backend/mcp_client.py`, den Client, den DKHub verwendet.
+
+**Aufbau:** `python scripts/lifttrace_fixture.py` startet einen Wegwerf-Container (`lifttrace-fixture-<zufall>`, Label `dkhub-test=lifttrace-fixture`) mit eigenen Volumes, zufälligem Port auf `127.0.0.1`, eigenem Testkonto und Zufallspasswort sowie eigenem API-Token (`mcp:read`, `mcp:write`), legt über das unterstützte Schreibwerkzeug `log_set` 28 Sätze in 10 Einheiten an und räumt danach alles auf. Das Skript liest weder `mcp.json` noch ein echtes Token; die bestehende Instanz, ihre Daten und ihr Token blieben unangetastet. Die Fixtures enthalten keine Zugangsdaten (vom Skript geprüft). Hinweise: Der Container lädt beim ersten Start die öffentliche Übungsliste `free-db` aus dem Internet (`EXERCISE_SOURCES=free-db`); das Limit von 60 Anfragen/Minute je Token (`API_RATE_LIMIT_PER_MIN`) ist für die Testinstanz erhöht.
+
+**Synthetische Einheiten:** „Barbell Bench Press - Medium Grip“ am 05.11., 12.11., 26.11.2026 (50, 55, 57,5; je 2 Arbeitssätze); „Decline Barbell Bench Press“ an 7 Tagen vom 20.10. bis 28.11.2026 (60 bis 72,5; darin Aufwärmsätze, nicht abgeschlossene Sätze). Fixtures: `backend/tests/fixtures/lifttrace/*.json` (je mit `_meta`: Version, Digest, Revision, `synthetic`).
+
+### Gefülltes `progress[]` (`exercise_name="Barbell Bench Press - Medium Grip"`, 2026-10-01 bis 2026-11-30)
+
+```json
+{"exercise_name": "Barbell Bench Press - Medium Grip", "start": "2026-10-01", "end": "2026-11-30",
+ "progress": [
+  {"date": "2026-11-05", "maxWeight": 50,   "max_duration_sec": 0, "totalVolume": 800, "sets": 2, "avgRpe": 7.3},
+  {"date": "2026-11-12", "maxWeight": 55,   "max_duration_sec": 0, "totalVolume": 750, "sets": 2, "avgRpe": 7.8},
+  {"date": "2026-11-26", "maxWeight": 57.5, "max_duration_sec": 0, "totalVolume": 785, "sets": 2, "avgRpe": 8}]}
+```
+
+* Feldnamen **gemischt**: `date`, `maxWeight`, `totalVolume`, `avgRpe` (camelCase), aber `max_duration_sec` (snake_case). Datum `YYYY-MM-DD`, aufsteigend, ein Eintrag je Trainingstag.
+* **Einheiten stehen nicht in der Antwort.** Weder Gewichts- noch Volumeneinheit wird mitgeliefert. Das Gewicht entspricht dem eingetragenen Zahlenwert; `totalVolume` = Summe Gewicht × Wiederholungen der Arbeitssätze. Der Mapper darf keine Einheit raten; die Achsenbeschriftung muss als Einstellung kommen oder neutral bleiben („Gewicht“).
+* Der Wert 0 in `max_duration_sec` bedeutet „keine Zeit erfasst“ (Übung nach Wiederholungen).
+* **Abgleich** mit den angelegten Einheiten (Datum, Höchstgewicht, Anzahl Arbeitssätze, Volumen): **identisch**. Aufwärmsätze und nicht abgeschlossene Sätze zählen nicht. Dasselbe liefert das REST-Gegenstück `/api/v1/exercises/:name/progress` (gleiche Nutzlast wie MCP).
+* Die Antwort kommt zweifach: als JSON-Text in `content[0].text` und als `structuredContent`; DKHubs `Client.call` gibt den Text zurück, `send` das Ganze.
+
+### Leerer Zeitraum (2026-01-01 bis 2026-01-31)
+
+```json
+{"exercise_name": "Barbell Bench Press - Medium Grip", "start": "2026-01-01", "end": "2026-01-31", "progress": []}
+```
+
+Kein Fehler: eindeutige Übung, keine Einträge. Ein Name ohne Katalogtreffer ist dagegen ein **Fehler** des Werkzeugs (`No exercise matching '…' found in the catalog.`, Fixture `progress_no_match.json`). Der Mapper muss beide Fälle unterscheiden.
+
+### Mehrdeutiger Name
+
+```json
+{"ambiguous": true,
+ "message": "Multiple exercises match 'Decline Barbell Bench Press'; call again with an exact name.",
+ "candidates": ["Decline Barbell Bench Press", "Wide-Grip Decline Barbell Bench Press"]}
+```
+
+* `candidates` enthält **nur Namen**, keine IDs. Die Meldung verlangt „einen exakten Namen“, aber ein exakter Name genügt nicht, wenn er Teil eines anderen Namens ist.
+* Die Kandidatenliste ist auf **10** begrenzt: Bei „bench press“ kamen 10 Namen zurück, darunter fehlen weitere Treffer; die Liste ist also **nicht vollständig**.
+* **Auswahlversuche für „Decline Barbell Bench Press“** (Fixture `selection_attempts.json`): zusätzliches Argument `exercise_id` → weiterhin mehrdeutig (Argument wird ignoriert); Großbuchstaben → mehrdeutig; angehängtes Leerzeichen → Fehler. **Kein zuverlässiger Weg** über `get_exercise_progress`.
+* Auswählbar sind nur Namen, die in keinem anderen Katalognamen vorkommen (hier „Barbell Bench Press - Medium Grip“). Beide Übungen im Test wurden nicht durch `search_exercises` mit ID erreicht: **`search_exercises` liefert `exercise_id`**, `get_exercise_progress` nimmt sie aber nicht an.
+* **Zuverlässiger Ausweg:** `get_workouts` (Zeitraum) liefert je Übung `exercise_id`, `exercise_name` und je Satz `weight`, `reps`, `completed`, `warmup`, `rpe`. Daraus kann DKHub den Verlauf **selbst** für eine gewählte `exercise_id` berechnen (Arbeitssätze = abgeschlossen und kein Aufwärmen). Das kostet einen Abruf je Zeitraum und ist die Regel für PR 3, wenn `get_exercise_progress` mehrdeutig bleibt. IDs gelten je Instanz; sie dürfen nicht als Konstante gespeichert werden, nur innerhalb einer Auswahl (Block `choice`: Name + `exercise_id` aus `search_exercises`).
+
+### Folgerungen für PR 3
+
+1. Mapper nach `progress[]` mit den obigen Feldnamen; keine Einheit annehmen.
+2. Drei Antwortarten unterscheiden: gefüllt, leer (`progress: []`), mehrdeutig (`ambiguous`), dazu Fehler.
+3. Bei Mehrdeutigkeit Block `choice` aus `search_exercises` (mit IDs); Verlauf der gewählten Übung über `get_workouts` + eigene Berechnung, wenn der Name nicht eindeutig abrufbar ist; Kandidatenliste kann gekürzt sein, daher Suche eingrenzen lassen.
+4. Die Fixtures aus `backend/tests/fixtures/lifttrace/` sind die Testgrundlage.
