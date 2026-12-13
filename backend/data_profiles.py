@@ -8,6 +8,7 @@ answer that the app does not provide stay unset (`unit: None`) and are not guess
 # The weight unit is not part of the answer, so it is left empty.
 LIFTTRACE = {
     "id": "lifttrace",
+    "images": ["lifttrace"],  # a service whose image name contains one of these uses this profile
     "tools": {
         "get_exercise_progress": {
             "kind": "series",
@@ -25,3 +26,9 @@ LIFTTRACE = {
 }
 
 PROFILES = {profile["id"]: profile for profile in (LIFTTRACE,)}
+
+
+def profile_for(service: dict) -> dict | None:
+    """The profile that describes a service's answers, or None. A service without one still works as text."""
+    image = str(service.get("image") or "").casefold()
+    return next((p for p in PROFILES.values() if any(name in image for name in p.get("images", []))), None)

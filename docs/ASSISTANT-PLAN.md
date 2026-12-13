@@ -127,3 +127,17 @@ Kein Fehler: eindeutige Übung, keine Einträge. Ein Name ohne Katalogtreffer is
 ### Grundsatz für PR 5: Text zuerst, Profil als Ergänzung
 
 Ein Werkzeug **ohne** Darstellungsprofil muss weiterhin eine **Textantwort** liefern können (das Ergebnis des Werkzeugs als Text, begrenzt und als Daten gekennzeichnet). Ein Profil (PR 3) ergänzt nur die strukturierte Anzeige (Diagramm, Auswahl); fehlt es oder passt die Antwort nicht dazu, fällt der Chat auf den Text zurück, statt zu scheitern. Welche Werkzeuge das Modell überhaupt sehen darf, entscheidet die Erlaubnisliste in PR 5, nicht der Zugang und nicht das Profil.
+
+## PR 5: Ergebnis (`/api/chat` mit Erlaubnisliste)
+
+**Backend** `backend/assistant_chat.py`, Browser `useAssistantChat.js`.
+
+* **Konto Pflicht (D1):** `POST /api/chat` und `POST /api/chat/choose` brauchen eine Sitzung (Admin-Passwort allein genügt nicht). Ohne Konto oder ohne Sprachmodell (503) beantwortet im Browser weiter die lokale Katalogsuche; Befehle („Öffne …“) laufen unverändert im Browser ohne Serveraufruf.
+* **Daten aus (D2):** `DKHUB_ASSISTANT_DATA=off` ist der Standard: dem Modell wird **kein** Werkzeug angeboten und keine App aufgerufen. `summary` erlaubt Abrufe; das Modell erhält nur Kennzahlen (Anzahl, erster, letzter, niedrigster, höchster Wert, Änderung), keine Einzelwerte, keine Kandidatenlisten.
+* **Erlaubnisliste:** `DKHUB_ASSISTANT_TOOLS="LiftTrace:get_exercise_progress,…"` (App-Name:Werkzeug, in der `.env`, nicht im Web). Leer = nichts. Ein gelistetes Werkzeug wird trotzdem **nicht** angeboten, wenn der Dienst es als schreibend/zerstörend meldet oder es nicht lesend aussieht. Ein vom Modell erfundenes oder nicht angebotenes Werkzeug wird nicht ausgeführt.
+* **Eigener Zugang:** Abrufe laufen nur über `app_access.client_for` mit dem Token des angemeldeten Kontos; wer den Dienst nicht verbunden hat, bekommt kein Werkzeug angeboten.
+* **Anzeige kommt vom Server, nicht vom Modell:** Die Person sieht das Diagramm bzw. die Auswahl aus dem Mapper (PR 3) mit allen Werten; das Modell schreibt nur den Begleittext. Ein Werkzeug **ohne Profil** liefert eine Textantwort (bis 2000 Zeichen) an die Person; das Modell erfährt nur, dass eine Antwort existiert.
+* **Auswahl:** Optionen erhalten serverseitig nicht erratbare IDs (je Konto, 15 Minuten, einmal verwendbar). `POST /api/chat/choose {id}` führt den gemerkten Aufruf aus, prüft Erlaubnisliste und Datenmodus erneut; fremde, abgelaufene oder benutzte IDs geben 410, abgeschaltete Freigabe 409. Der Browser sendet nur die ID.
+* **Grenzen:** je Person 12 Fragen / 10 Minuten (Auswahl 30), höchstens 4 Modellrunden und 6 Werkzeugaufrufe je Frage, eine KI-Anfrage zugleich (gemeinsame Sperre).
+* **Geprüft (simuliert, Skript-Modell, Fake-App mit den PR-2-Antworten):** `backend/tests/test_assistant_chat.py` (10 Tests: Konto/Modell nötig, `off` ruft nichts auf, Modell sieht keine Zwischenwerte, Erlaubnisliste und Schreibschutz, erfundene Werkzeuge, zwei Konten, Auswahl nur für Besitzer und nur einmal, Abschaltung zwischen Frage und Auswahl, Werkzeug ohne Profil, Limit pro Person); `frontend/e2e/chatServer.spec.js` (6 Tests mit gemocktem Server). **Nicht** geprüft: ein echtes Sprachmodell (PR 6); die Oberfläche „Konto → Verbindungen“ fehlt noch, Zugänge entstehen bisher nur über die API.
+* **Offen:** Die alten Endpunkte `/api/chat/ai`, `/api/chat/apps` bleiben bis PR 8; der Chat benutzt sie nicht.

@@ -1,11 +1,27 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { localFallback, matchCommand, openInChat } from '../chatDecision';
+import { sessionToken } from '../session';
 
 // One input, one thread. Unambiguous commands ("Öffne Mealie") run in the browser and need no model.
-// Anything else is a free question. A later step sends it to the server (/api/chat); until then the
-// local catalog search answers it, so the chat also works with no model configured.
-async function answerFreeQuestion(prompt,call,signal) {
-  return localFallback(prompt,call,signal);
+// Anything else is a free question. A signed-in person gets the server's answer (/api/chat: model, own app data,
+// blocks). Signed out, or with no model set up (503), the local catalog search answers, so the chat always works.
+async function post(path,body,signal) {
+  const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal});
+  const data=await response.json().catch(()=>({}));
+  if (!response.ok) throw Object.assign(new Error(typeof data.detail==='string'?data.detail:'Das hat nicht geklappt.'),{status:response.status});
+  return data;
+}
+const fromBlocks=data=>({blocks:data.blocks,text:''});
+const spokenText=message=>message.text || message.blocks?.find(block=>block.type==='text')?.text || '';
+
+async function answerFreeQuestion(prompt,call,signal,history) {
+  if (!sessionToken()) return localFallback(prompt,call,signal);
+  try {
+    return fromBlocks(await post('/api/chat',{message:prompt,history},signal));
+  } catch (err) {
+    if (err.status===401 || err.status===503) return localFallback(prompt,call,signal);
+    throw err;
+  }
 }
 
 export function useAssistantChat({call,visible,onNavigate,activeId}) {
@@ -30,27 +46,30 @@ export function useAssistantChat({call,visible,onNavigate,activeId}) {
   function reset() {
     cancel(false); setThread([]); setInput('');
   }
-  async function run(prompt,app) {
+  async function run(prompt,app,option) {
     if (!prompt || pending.current) return;
     const controller=new AbortController();
     const signal=controller.signal;
     pending.current={controller};setBusy(true);
-    if (!app) setInput('');
+    if (!app && !option) setInput('');
+    const history=thread.filter(m=>!m.error && spokenText(m)).slice(-6).map(m=>({role:m.role,text:spokenText(m).slice(0,500)}));
     append({role:'user',text:prompt});
     try {
       let response;
-      if (app) response=await openInChat(app.id,call,signal);
-      else response=(await matchCommand(prompt,call,signal,activeId)) ?? await answerFreeQuestion(prompt,call,signal);
+      if (option) response=fromBlocks(await post('/api/chat/choose',{id:option.id},signal));
+      else if (app) response=await openInChat(app.id,call,signal);
+      else response=(await matchCommand(prompt,call,signal,activeId)) ?? await answerFreeQuestion(prompt,call,signal,history);
       if (!signal.aborted) {
         append({role:'assistant',...response});
         if (response.navigated) onNavigate();
       }
     } catch (err) {
-      if (!signal.aborted) append({role:'assistant',error:true,text:err instanceof TypeError?'Die Verbindung ist unterbrochen. Versuche es noch einmal.':(err.message || 'Das hat nicht geklappt.'),retry:app?null:prompt});
+      if (!signal.aborted) append({role:'assistant',error:true,text:err instanceof TypeError?'Die Verbindung ist unterbrochen. Versuche es noch einmal.':(err.message || 'Das hat nicht geklappt.'),retry:app||option?null:prompt});
     } finally {
       if (pending.current?.controller===controller) {pending.current=null;setBusy(false);}
     }
   }
   return {thread,input,setInput,busy,reset,cancel,
-    send:text=>run(text.trim().slice(0,500)),pick:app=>run('Öffne '+app.name,app)};
+    send:text=>run(text.trim().slice(0,500)),pick:app=>run('Öffne '+app.name,app),
+    choose:option=>run(option.label.slice(0,500),null,option)};
 }

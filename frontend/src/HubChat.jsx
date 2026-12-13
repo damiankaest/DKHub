@@ -65,7 +65,7 @@ export function HubChat({apps,activeId,context,tools,visible,onClose,onExternal}
     <div className="assistant-scroll" ref={log} onScroll={e=>{const el=e.currentTarget;follow.current=el.scrollHeight-el.scrollTop-el.clientHeight<44;}}>
       {!thread.length && <AssistantWelcome apps={apps} activeId={activeId} disabled={busy} onSend={send}/>}
       <div className="assistant-thread" role="log" aria-live="polite" aria-label="Chatverlauf" aria-relevant="additions">
-        {thread.map(m=><AssistantMessage key={m.id} message={m} apps={apps} onPick={app=>{follow.current=true;void chat.pick(app);}} onExternal={onExternal} onRetry={send} disabled={busy}/>)}
+        {thread.map(m=><AssistantMessage key={m.id} message={m} apps={apps} onPick={app=>{follow.current=true;void chat.pick(app);}} onExternal={onExternal} onRetry={send} onChoose={option=>{follow.current=true;void chat.choose(option);}} disabled={busy}/>)}
         {busy && <p className="assistant-thinking"><SignalMark size={17}/>Einen Moment …</p>}
       </div>
     </div>

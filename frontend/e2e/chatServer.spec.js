@@ -1,0 +1,76 @@
+import { test, expect } from '@playwright/test';
+import { mockCatalog, toggle, log, say } from './assistantFixture.js';
+import blocks from './harness/blocks.json' with { type: 'json' };
+
+const signedIn = { setup_required: false, user: { id: 'u1', name: 'Damian', role: 'admin' } };
+
+async function open(page, { user = signedIn, session = true } = {}) {
+  await mockCatalog({ page });
+  await page.route('**/api/accounts/session', r => r.fulfill({ json: user ? signedIn : { setup_required: false, user: null } }));
+  if (session) await page.addInitScript(() => localStorage.setItem('dkhub-session', 'test-token'));
+  await page.goto('/');
+  await toggle(page).click();
+}
+
+test('a signed-in person gets the server answer with chart, and the session travels along', async ({ page }) => {
+  let request;
+  await open(page);
+  await page.route('**/api/chat', async route => {
+    request = { headers: route.request().headers(), body: route.request().postDataJSON() };
+    await route.fulfill({ json: { blocks: [{ type: 'text', text: 'Das Höchstgewicht steigt.' }, blocks.filled[0]], used: [], data: 'summary' } });
+  });
+  await say(page, 'Wie entwickelt sich mein Bankdrücken?');
+  await expect(log(page).getByText('Das Höchstgewicht steigt.')).toBeVisible();
+  await expect(log(page).getByRole('img', { name: /3 Werte/ })).toBeVisible();
+  expect(request.headers['x-dkhub-session']).toBe('test-token');
+  expect(request.body).toEqual({ message: 'Wie entwickelt sich mein Bankdrücken?', history: [] });
+});
+
+test('a choice goes back as its id only and the answer replaces nothing but adds a chart', async ({ page }) => {
+  await open(page);
+  let chosen;
+  await page.route('**/api/chat', r => r.fulfill({ json: { blocks: [{ type: 'text', text: 'Bitte wähle.' },
+    { type: 'choice', prompt: 'Welche Übung?', options: [{ id: 'abc123-o1', label: 'Barbell Bench Press - Medium Grip' }, { id: 'abc123-o2', label: 'Dumbbell Bench Press' }] }], used: [], data: 'summary' } }));
+  await page.route('**/api/chat/choose', async route => {
+    chosen = route.request().postDataJSON();
+    await route.fulfill({ json: { blocks: [blocks.filled[0]], used: [], data: 'summary' } });
+  });
+  await say(page, 'Mein Bankdrücken bitte');
+  await log(page).getByRole('button', { name: 'Barbell Bench Press - Medium Grip' }).click();
+  await expect(log(page).getByRole('img', { name: /3 Werte/ })).toBeVisible();
+  expect(chosen).toEqual({ id: 'abc123-o1' });
+  await expect(log(page).getByText('Barbell Bench Press - Medium Grip').first()).toBeVisible(); // shown as the person's message
+});
+
+test('signed out, free questions stay local and never call the server chat', async ({ page }) => {
+  const calls = [];
+  await page.route('**/api/chat', r => { calls.push(r.request().url()); return r.fulfill({ status: 500, json: {} }); });
+  await open(page, { user: null, session: false });
+  await say(page, 'Musik');
+  await expect(log(page).getByText(/Musikarchiv/).first()).toBeVisible();
+  expect(calls).toEqual([]);
+});
+
+test('without a configured model the local search answers instead of an error', async ({ page }) => {
+  await open(page);
+  await page.route('**/api/chat', r => r.fulfill({ status: 503, json: { detail: 'Der Assistent braucht ein Sprachmodell.' } }));
+  await say(page, 'Musik');
+  await expect(log(page).getByText(/Musikarchiv/).first()).toBeVisible();
+});
+
+test('a server error is shown with its message and offers a retry', async ({ page }) => {
+  await open(page);
+  await page.route('**/api/chat', r => r.fulfill({ status: 429, json: { detail: 'Du hast gerade viele Anfragen gestellt. Warte einen Moment.' } }));
+  await say(page, 'Etwas Freies');
+  await expect(log(page).getByText('Du hast gerade viele Anfragen gestellt. Warte einen Moment.')).toBeVisible();
+  await expect(log(page).getByRole('button', { name: 'Erneut versuchen' })).toBeVisible();
+});
+
+test('commands still run in the browser without a server call, even when signed in', async ({ page }) => {
+  const calls = [];
+  await page.route('**/api/chat', r => { calls.push(1); return r.fulfill({ status: 500, json: {} }); });
+  await open(page);
+  await say(page, 'Öffne DKGarden');
+  await expect(log(page).getByText(/Ich öffne DKGarden/)).toBeVisible();
+  expect(calls).toEqual([]);
+});
