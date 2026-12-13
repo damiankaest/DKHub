@@ -190,3 +190,13 @@ Alles generisch, nichts je Dienst von Hand.
 * **Abgeschnitten:** Antworten ohne Profil wurden je Wert auf 60 Zeichen gekürzt und Verschachteltes als rohes JSON gezeigt. Jetzt: Felder lesbar („completed: nein“), technische IDs und leere Werte ausgeblendet, verschachtelte Listen als eingerückte Zeilen (`sets 1: reps: 10, weight: 30 …`), Obergrenze 3800 Zeichen.
 * **Modell sieht mehr, um antworten zu können:** Statt nur Feldnamen erhält es die ersten 5 Einträge in derselben lesbaren Form (höchstens 1500 Zeichen) und soll sie knapp zusammenfassen. Das lockert die Vorgabe „nur Kennzahlen“ aus PR 5 für Antworten ohne Profil, weil es sonst nichts Brauchbares sagen kann („Details siehst du in der App“). Profile (Diagramm) bleiben bei Kennzahlen.
 * **Öffnen:** Seit freie Fragen an den Server gehen, kannte das Modell kein „Öffnen“. Es hat jetzt `oeffnen(app)` (Namen aus dem Katalog) und liefert einen `open_app`-Block; der Browser löst den Namen selbst auf, wie bei „Öffne …“.
+
+## Darstellung ohne Profil: Tabelle und Datenkarte
+
+Antworten ohne Darstellungsprofil erscheinen nicht mehr als Textzeilen, sondern als Komponenten (generisch, aus der JSON-Form abgeleitet, `assistant_chat.rich`):
+
+* **`table`**: Liste von Datensätzen (auch in einer Seitenstruktur wie Mealies `{page, per_page, total, items}`). Spalten = Felder mit Einzelwerten, höchstens 8, keine technischen IDs, leere Werte als „–“. Verschachtelte Listen (z. B. `sets`) werden je Zeile eingeklappte **Detailtabellen**. Höchstens 50 Zeilen (Titel sagt es, wenn gekürzt).
+* **`fields`**: ein einzelner Datensatz als Karte (Beschriftung/Wert); enthält er Listen, folgen sie als eigene Tabellen. Paging-Felder (`page`, `total` …) machen einen Treffer-Wrapper nicht zur Karte.
+* Anzeige im Browser: Daten als „So., 13.12.2026“, Zahlen im deutschen Format, ja/nein als ✓/✗, breite Tabellen scrollen waagerecht. Alles als Text/Tabellenzellen, nie als HTML.
+* Fallback: Passt die Antwort in keine Form, bleibt der Text. Fehler der App bleiben Text. Das Modell sieht weiterhin nur die kurze Vorschau, nie die Blöcke.
+* Geprüft: `test_blocks_rich.py` (Formatgrenzen), `test_assistant_chat.py`/`test_rest_access.py` (echte Mealie-Antwort → Tabelle), `e2e/chatServer.spec.js` mit Screenshot (Desktop). Nicht geprüft: Handy-Breite, sehr breite Tabellen mit 8 Spalten.

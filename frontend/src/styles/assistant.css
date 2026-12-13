@@ -132,3 +132,24 @@
 .connect-source {color:var(--muted)}
 a.choice-option {text-decoration:none}
 textarea.is-secret {-webkit-text-security:disc; text-security:disc}
+.table-block {margin:0; display:grid; gap:6px}
+.table-block figcaption {font-size:.8rem; color:var(--muted); font-weight:600}
+.grid-scroll {overflow-x:auto; border:1px solid var(--line); border-radius:var(--r-sm); background:var(--surface)}
+.answer-blocks table {width:100%; border-collapse:collapse; font-size:.85rem}
+.answer-blocks th {text-align:left; font-weight:600; color:var(--muted); background:var(--soft); white-space:nowrap}
+.answer-blocks th, .answer-blocks td {padding:7px 10px; border-bottom:1px solid var(--line); vertical-align:top}
+.answer-blocks tbody tr:last-child > td {border-bottom:0}
+.answer-blocks td:not(:first-child) {font-variant-numeric:tabular-nums}
+.detail-row > td {padding:0 10px 8px; background:var(--soft)}
+.detail-row details {margin-top:6px}
+.detail-row summary {cursor:pointer; font-size:.8rem; font-weight:600; color:var(--ink)}
+.detail-table {margin-top:6px; background:var(--surface)}
+.cell-yes {color:var(--ok, #1e7b4a); font-weight:700}
+.cell-no, .cell-empty {color:var(--muted)}
+.fields-block {display:grid; gap:6px; padding:10px 12px; border:1px solid var(--line); border-radius:var(--r-sm); background:var(--surface)}
+.fields-block h4 {margin:0; font-size:.85rem}
+.fields-block dl {margin:0; display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:8px 14px}
+.fields-block dt {font-size:.72rem; color:var(--muted)}
+.fields-block dd {margin:0; font-weight:600}
+.from-hub .entry-body {width:100%}
+.fields-block dl {grid-template-columns:repeat(auto-fit,minmax(104px,1fr))}

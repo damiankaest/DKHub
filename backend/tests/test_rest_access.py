@@ -154,7 +154,8 @@ def test_the_chat_searches_a_big_service_and_answers_with_the_week_plan(hub, mon
     monkeypatch.setattr(assistant_chat, "call_model", model)
     answer = client.post("/api/chat", headers=hub["damian"], json={"message": "Was gibt es diese Woche zu essen?"}).json()
     assert answer["used"] == [{"app": "Mealie", "tool": plans}]
-    shown = answer["blocks"][1]["text"]
-    assert shown.splitlines()[0] == "3 Einträge:" and "title: Linsensuppe" in shown and "date: 2026-12-14" in shown and "groupId" not in shown
+    table = answer["blocks"][1]
+    assert table["type"] == "table" and table["title"] == "3 Einträge" and "Title" in table["columns"] and "Group" not in " ".join(table["columns"])
+    assert [row["cells"][table["columns"].index("Title")] for row in table["rows"]] == ["Linsensuppe", "Pasta Test", "Gemüsepfanne"]
     assert "Linsensuppe" in json.dumps(sent[2], ensure_ascii=False)  # the model learns the preview, not the whole answer
     assert "c9cb37de" not in json.dumps(sent[2])  # ids of the household stay out of the preview

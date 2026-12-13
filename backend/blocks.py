@@ -7,6 +7,9 @@ so a model or a mapper cannot smuggle markup or unbounded data into the chat.
     text        {type, text}
     line_chart  {type, title, x:{label, kind}, y:{label, unit}, series:[{name, points:[{x, y}]}], note?}
     choice      {type, prompt, options:[{id, label, hint?}]}
+    table       {type, title?, columns:[label], rows:[{cells:[value], details?:[{title, columns, rows:[[value]]}]}]}
+                value = text, number, true/false or null. `details` are nested lists of a row (shown folded).
+    fields      {type, title?, items:[{label, value}]}   one record as label/value pairs
     open_app    {type, name}   the chat asks the browser to open that app of the hub (it resolves the name itself)
     connect     {type, service_id, name, prompt, steps?, open?:{port, path}, researched?}
                 the person pastes their own access for one service; the token goes straight to the hub, never
@@ -164,7 +167,71 @@ def _connect(block: dict) -> dict:
     return out
 
 
-_KINDS = {"text": _text, "line_chart": _line_chart, "choice": _choice, "connect": _connect, "open_app": _open_app}
+MAX_COLUMNS, MAX_ROWS, MAX_DETAILS, MAX_DETAIL_ROWS, MAX_FIELDS, MAX_CELL = 8, 50, 6, 30, 40, 300
+
+
+def _value(value: Any, where: str) -> Any:
+    if value is None or isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return _number(value, where)
+    return _string(value, where, MAX_CELL, required=False) or ""
+
+
+def _grid(columns: Any, rows: Any, where: str, max_rows: int) -> tuple[list[str], list[list]]:
+    if not isinstance(columns, list) or not 1 <= len(columns) <= MAX_COLUMNS:
+        raise BlockError(f"{where}.columns: 1 to {MAX_COLUMNS} labels expected")
+    if not isinstance(rows, list) or len(rows) > max_rows:
+        raise BlockError(f"{where}.rows: up to {max_rows} rows expected")
+    labels = [_string(label, where + ".columns") for label in columns]
+    clean = []
+    for index, row in enumerate(rows):
+        if not isinstance(row, list) or len(row) != len(labels):
+            raise BlockError(f"{where}.rows[{index}]: one value per column expected")
+        clean.append([_value(cell, f"{where}.rows[{index}]") for cell in row])
+    return labels, clean
+
+
+def _table(block: dict) -> dict:
+    _only(block, {"type", "title", "columns", "rows"}, "table")
+    rows = block.get("rows")
+    if not isinstance(rows, list) or not 1 <= len(rows) <= MAX_ROWS:
+        raise BlockError(f"table.rows: 1 to {MAX_ROWS} rows expected")
+    columns, clean = _grid(block.get("columns"), [row.get("cells") if isinstance(row, dict) else None for row in rows], "table", MAX_ROWS)
+    out = []
+    for index, (row, cells) in enumerate(zip(rows, clean)):
+        _only(row, {"cells", "details"}, f"table.rows[{index}]")
+        entry = {"cells": cells}
+        details = row.get("details")
+        if details:
+            if not isinstance(details, list) or len(details) > MAX_DETAILS:
+                raise BlockError(f"table.rows[{index}].details: up to {MAX_DETAILS} lists expected")
+            entry["details"] = []
+            for number, detail in enumerate(details):
+                where = f"table.rows[{index}].details[{number}]"
+                if not isinstance(detail, dict):
+                    raise BlockError(where + ": object expected")
+                _only(detail, {"title", "columns", "rows"}, where)
+                labels, grid = _grid(detail.get("columns"), detail.get("rows"), where, MAX_DETAIL_ROWS)
+                entry["details"].append({"title": _string(detail.get("title"), where + ".title"), "columns": labels, "rows": grid})
+        out.append(entry)
+    return {"type": "table", "title": _string(block.get("title"), "table.title", required=False), "columns": columns, "rows": out}
+
+
+def _fields(block: dict) -> dict:
+    _only(block, {"type", "title", "items"}, "fields")
+    items = block.get("items")
+    if not isinstance(items, list) or not 1 <= len(items) <= MAX_FIELDS:
+        raise BlockError(f"fields.items: 1 to {MAX_FIELDS} items expected")
+    clean = []
+    for index, item in enumerate(items):
+        if not isinstance(item, dict) or set(item) != {"label", "value"}:
+            raise BlockError(f"fields.items[{index}]: {{label, value}} expected")
+        clean.append({"label": _string(item["label"], f"fields.items[{index}].label"), "value": _value(item["value"], f"fields.items[{index}].value")})
+    return {"type": "fields", "title": _string(block.get("title"), "fields.title", required=False), "items": clean}
+
+
+_KINDS = {"table": _table, "fields": _fields, "text": _text, "line_chart": _line_chart, "choice": _choice, "connect": _connect, "open_app": _open_app}
 
 
 def validate_blocks(blocks: Any) -> list[dict]:

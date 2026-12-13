@@ -227,13 +227,30 @@ def test_a_tool_without_profile_still_answers_with_text_and_a_generic_summary(hu
     assert "Die Person sieht die Antwort selbst" in json.dumps(model.bodies[1], ensure_ascii=False)
 
 
-def test_a_list_without_profile_is_shown_line_by_line_and_the_model_gets_size_and_a_preview(hub, monkeypatch):
+def test_a_list_without_profile_is_shown_as_a_table_and_the_model_gets_size_and_a_preview(hub, monkeypatch):
     connect(hub["damian"], "token-of-damian")
     model = Model(lambda body: asks(tool_name(body, "get_workouts"), {})(body), says("Zuletzt Pull."))
     answer = talk(hub["damian"], model, monkeypatch, "Was war mein letztes Workout?").json()
-    assert answer["blocks"][1]["text"].splitlines() == ["2 Einträge:", "• date: 2026-12-10, name: Push, sets: 12", "• date: 2026-12-12, name: Pull, sets: 14"]
+    assert answer["blocks"][1] == {"type": "table", "title": "2 Einträge", "columns": ["Date", "Name", "Sets"],
+                                   "rows": [{"cells": ["2026-12-10", "Push", 12]}, {"cells": ["2026-12-12", "Pull", 14]}]}
     sent = json.dumps(model.bodies[1], ensure_ascii=False)
     assert "2 Einträge. Die ersten:" in sent and "name: Pull" in sent
+
+
+def test_nested_lists_become_folded_detail_tables_and_a_single_record_a_card():
+    rows = [{"exercise_id": 2044, "exercise_name": "Cable Bench Press", "superset_id": None, "sets": [
+        {"reps": 10, "weight": 30, "completed": False, "warmup": False, "rpe": None},
+        {"reps": 10, "weight": 32.5, "completed": True, "warmup": False, "rpe": 8}]}]
+    (table,) = assistant_chat.rich({"exercises": rows})
+    assert table["columns"] == ["Exercise name"] and table["rows"][0]["cells"] == ["Cable Bench Press"]
+    detail = table["rows"][0]["details"][0]
+    assert detail["title"] == "Sets (2)" and detail["columns"] == ["Reps", "Weight", "Completed", "Warmup", "Rpe"]
+    assert detail["rows"] == [[10, 30, False, False, None], [10, 32.5, True, False, 8]]
+    card, sets = assistant_chat.rich({"date": "2026-12-13", "name": "Chest Day", "completed": True, "user_id": "x", "sets": [{"reps": 5}]})
+    assert card == {"type": "fields", "title": None, "items": [{"label": "Date", "value": "2026-12-13"}, {"label": "Name", "value": "Chest Day"}, {"label": "Completed", "value": True}]}
+    assert sets["type"] == "table" and sets["title"] == "Sets"
+    assert assistant_chat.rich("just text") is None and assistant_chat.rich([1, 2]) is None and assistant_chat.rich({"a": [], "b": {}}) is None
+    assert len(assistant_chat.rich([{"n": i} for i in range(80)])[0]["rows"]) == 50  # a long list is cut, and the title says so
 
 
 def test_nested_lists_are_readable_untruncated_and_without_technical_ids(hub, monkeypatch):

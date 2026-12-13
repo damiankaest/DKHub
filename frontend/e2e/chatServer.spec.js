@@ -134,3 +134,23 @@ test('the server can ask the browser to open an app, which works like the comman
   await expect(page).toHaveURL(/\/coach$/);
   await expect(log(page).getByText('Ich öffne die Ansicht für dich.')).toBeVisible();
 });
+
+test('a list answer is a table with folded detail lists, and a record is a card', async ({ page }) => {
+  await open(page);
+  await page.route('**/api/chat', r => r.fulfill({ json: { blocks: [{ type: 'text', text: 'Dein letztes Workout war Chest Day.' },
+    { type: 'fields', items: [{ label: 'Date', value: '2026-12-13' }, { label: 'Name', value: 'Chest Day' }, { label: 'Completed', value: true }, { label: 'Total volume', value: 0 }] },
+    { type: 'table', title: '3 Einträge', columns: ['Exercise name', 'Sets'], rows: [
+      { cells: ['Cable Bench Press', 2], details: [{ title: 'Sets (2)', columns: ['Reps', 'Weight', 'Completed'], rows: [[10, 30, false], [10, 32.5, true]] }] },
+      { cells: ['Cable Incline Fly', null] }] }], used: [], data: 'summary' } }));
+  await say(page, 'gib mir details zu den Übungen');
+  const answer = log(page);
+  await expect(answer.getByRole('columnheader', { name: 'Exercise name' })).toBeVisible();
+  await expect(answer.getByRole('cell', { name: 'Cable Bench Press' })).toBeVisible();
+  await expect(answer.getByText('So., 13.12.2026')).toBeVisible();     // dates as dates
+  await expect(answer.getByRole('img', { name: 'ja' }).first()).toBeVisible();
+  await expect(answer.getByText('32,5')).toBeHidden();                  // folded until opened
+  await answer.getByText('Sets (2)').click();
+  await expect(answer.getByText('32,5')).toBeVisible();                 // German number format
+  expect(await answer.locator('details table').count()).toBe(1);
+  await page.screenshot({ path: process.env.SHOT || 'test-results/table.png' });
+});

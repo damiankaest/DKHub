@@ -37,7 +37,7 @@ import mcp_client
 import rest_access
 import settings
 from admin_auth import check_origin
-from blocks import MAX_BLOCKS, validate_blocks
+from blocks import MAX_BLOCKS, MAX_FIELDS, BlockError, validate_blocks
 from data_profiles import profile_for
 from result_mapper import Mapped, map_result
 
@@ -149,6 +149,75 @@ def row_lines(row: dict, limit: int = 12) -> list[str]:
     return lines
 
 
+def label_of(key: str) -> str:
+    """A field name as a column title: exercise_name / exerciseName -> Exercise name."""
+    words = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", str(key)).replace("_", " ").replace("-", " ").strip()
+    return (words[:1].upper() + words[1:].lower())[:60] or str(key)[:60]
+
+
+def cell(value):
+    return value if isinstance(value, (bool, int, float)) or value is None else str(value)
+
+
+def plain_keys(rows: list[dict], limit: int) -> list[str]:
+    """The columns of a list of records: fields that hold a single value somewhere, no technical ids."""
+    keys = []
+    for row in rows[:50]:
+        for key, value in row.items():
+            if key not in keys and has_value(key, value) and not isinstance(value, (list, dict)):
+                keys.append(key)
+    return keys[:limit]
+
+
+def grid(rows: list[dict], limit: int) -> tuple[list[str], list[list]]:
+    keys = plain_keys(rows, limit)
+    return [label_of(key) for key in keys], [[cell(row.get(key)) for key in keys] for row in rows]
+
+
+def table_of(rows: list[dict], title: str) -> dict:
+    columns, cells = grid(rows[:50], 8)
+    out = []
+    for row, values in zip(rows[:50], cells):
+        details = []
+        for key, value in row.items():
+            parts = [value] if isinstance(value, dict) else value if isinstance(value, list) else []
+            parts = [part for part in parts if isinstance(part, dict)][:30]
+            if has_value(key, value) and parts and (sub := grid(parts, 8))[0]:
+                details.append({"title": label_of(key) + (f" ({len(value)})" if isinstance(value, list) else ""), "columns": sub[0], "rows": sub[1]})
+        out.append({"cells": values} | ({"details": details[:6]} if details else {}))
+    return {"type": "table", "title": title, "columns": columns, "rows": out}
+
+
+PAGING = {"page", "per_page", "perpage", "total", "total_pages", "totalpages", "count", "limit", "offset", "size", "next", "previous", "cursor"}
+
+
+def is_record_with_lists(payload) -> bool:
+    """A single record that also holds lists (a workout with its exercises), not a page of results wrapped in paging fields."""
+    return isinstance(payload, dict) and any(
+        key.casefold() not in PAGING and has_value(key, value) and not isinstance(value, (list, dict)) for key, value in payload.items())
+
+
+def rich(payload) -> list[dict] | None:
+    """An answer without a profile as components: a table for a list of records, a card for one record. None if it is neither."""
+    rows = None if is_record_with_lists(payload) else rows_of(payload)
+    try:
+        if rows and plain_keys(rows, 1):
+            more = f", die ersten {len(rows[:50])} gezeigt" if len(rows) > 50 else ""
+            return validate_blocks([table_of(rows, f"{len(rows)} Einträge{more}")])
+        if isinstance(payload, dict) and plain_keys([payload], 1):
+            columns, (cells,) = grid([payload], MAX_FIELDS)
+            blocks = [{"type": "fields", "items": [{"label": label, "value": value} for label, value in zip(columns, cells)]}]
+            for key, value in payload.items():
+                parts = [part for part in (value if isinstance(value, list) else []) if isinstance(part, dict)][:30]
+                if has_value(key, value) and parts and (sub := grid(parts, 8))[0]:
+                    blocks.append({"type": "table", "title": label_of(key), "columns": sub[0],
+                                   "rows": [{"cells": values} for values in sub[1]]})
+            return validate_blocks(blocks[:MAX_BLOCKS])
+    except BlockError:
+        return None
+    return None
+
+
 def plain(payload, answer: str) -> str:
     """An answer without a profile as readable text for the person: records one per line, anything else as it came."""
     rows = rows_of(payload)
@@ -215,6 +284,9 @@ def present(profile: dict | None, tool: str, arguments: dict, answer: str) -> tu
     if profile and tool in profile.get("tools", {}):
         mapped = map_result(profile, tool, arguments, payload, is_error=failed)
         return mapped, summarize(mapped.blocks)
+    blocks = None if failed else rich(payload)
+    if blocks:
+        return Mapped(blocks), generic_note(payload, answer)
     text = answer if failed else plain(payload, answer)
     shown = text[:RAW_TEXT_LIMIT] + ("…" if len(text) > RAW_TEXT_LIMIT else "")
     prefix = "Die App meldet: " if failed else ""
