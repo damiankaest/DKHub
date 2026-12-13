@@ -1,5 +1,7 @@
 # DKHub als Dienst unter Linux (systemd)
 
+> **Einfach:** `./install.sh` im Projektordner richtet alles unten Beschriebene mit einem einzigen Dienst `dkhub` ein (läuft unter deinem Benutzer, Befehl `dkhub`). Dieses Dokument beschreibt die **strengere Variante** mit getrennten Benutzern: DKHub ohne Docker-Rechte, nur DKDirector mit Docker-Gruppe.
+
 Ziel: Nach einem Neustart oder Stromausfall laufen Docker, DKDirector, DKHub und alle Dienste mit Autostart wieder, ohne Anmeldung und ohne Internet.
 
 ## Einrichtung (einmalig, als root)

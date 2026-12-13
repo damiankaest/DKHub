@@ -7,20 +7,50 @@
 set -euo pipefail
 
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-python="${DKHUB_PYTHON:-python3}"
-port="${DKHUB_PORT:-8000}"
-venv_python="$root/backend/.venv/bin/python"
 cd "$root"
 
 warn() { printf 'Warnung: %s\n' "$*" >&2; }
-fingerprint() { "$python" "$root/scripts/fingerprint.py" "$@"; }
-stamp_matches() { [[ "${DKHUB_REBUILD:-0}" != "1" && -f "$1" && "$(cat "$1")" == "$2" ]]; }
 
-command -v "$python" >/dev/null 2>&1 || { echo "Fehlt: $python. Bitte Python 3.12 installieren." >&2; exit 1; }
-"$python" -c 'import sys; sys.exit(0 if sys.version_info[:2] == (3, 12) else 1)' || {
-  echo 'DKHub benötigt Python 3.12. Optional: DKHUB_PYTHON auf Python 3.12 setzen.' >&2
-  exit 1
+# Settings from .env, like start.ps1. Variables that are already set (e.g. DKHUB_PORT=8000 ./start.sh) win.
+load_env() {
+  local file="$root/.env" line key value
+  [[ -f "$file" ]] || return 0
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    [[ "$line" =~ ^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*=[[:space:]]*(.*)$ ]] || continue
+    key="${BASH_REMATCH[1]}"; value="${BASH_REMATCH[2]}"
+    value="${value%"${value##*[![:space:]]}"}"
+    if [[ "$value" =~ ^\"(.*)\"$ || "$value" =~ ^\'(.*)\'$ ]]; then value="${BASH_REMATCH[1]}"; fi
+    [[ -z "${!key+x}" ]] && export "$key=$value"
+  done < "$file"
+  return 0
 }
+load_env
+
+python="${DKHUB_PYTHON:-python3}"
+port="${DKHUB_PORT:-8000}"
+venv_python="$root/backend/.venv/bin/python"
+is_312() { "$1" -c 'import sys; sys.exit(0 if sys.version_info[:2] == (3, 12) else 1)' 2>/dev/null; }
+
+# The backend runs on Python 3.12. An existing venv with 3.12 is enough, whatever the system Python is
+# (Raspberry Pi OS has 3.11 or 3.13); install.sh creates it with uv in that case.
+if [[ -x "$venv_python" ]] && is_312 "$venv_python"; then
+  python="$venv_python"
+else
+  [[ -x "$venv_python" ]] && { warn 'backend/.venv hat nicht Python 3.12 und wird neu erstellt.'; rm -rf "$root/backend/.venv"; }
+  command -v python3.12 >/dev/null 2>&1 && python="${DKHUB_PYTHON:-python3.12}"
+  if ! command -v "$python" >/dev/null 2>&1 || ! is_312 "$python"; then
+    uv_bin="$(command -v uv || true)"; [[ -z "$uv_bin" && -x "$HOME/.local/bin/uv" ]] && uv_bin="$HOME/.local/bin/uv"
+    if [[ -n "$uv_bin" ]]; then
+      python=""   # created below with uv
+    else
+      echo 'DKHub benötigt Python 3.12. Am einfachsten: ./install.sh ausführen (richtet es mit uv ein).' >&2
+      exit 1
+    fi
+  fi
+fi
+fingerprint() { "${python:-python3}" "$root/scripts/fingerprint.py" "$@"; }
+stamp_matches() { [[ "${DKHUB_REBUILD:-0}" != "1" && -f "$1" && "$(cat "$1")" == "$2" ]]; }
 
 if [[ "${DKHUB_SKIP_INSTALL:-0}" != "1" ]]; then
   # Backend: only when requirements or constraints changed since the last successful install.
@@ -28,7 +58,9 @@ if [[ "${DKHUB_SKIP_INSTALL:-0}" != "1" ]]; then
   wanted="$(fingerprint backend/requirements.txt backend/constraints.txt)"
   if [[ ! -x "$venv_python" ]]; then
     echo 'Erstelle virtuelle Python-Umgebung …'
-    "$python" -m venv "$root/backend/.venv"
+    if [[ -n "$python" ]]; then "$python" -m venv "$root/backend/.venv"
+    else "$uv_bin" venv --seed --python 3.12 "$root/backend/.venv"; fi
+    python="$venv_python"
   fi
   if ! stamp_matches "$backend_stamp" "$wanted"; then
     printf '\nInstalliere Backend-Abhängigkeiten …\n'
