@@ -115,3 +115,12 @@ def test_favorites_belong_to_each_person(owner):
     assert client.get("/api/accounts/favorites").status_code == 401
     assert client.put("/api/accounts/favorites", headers={**lena, "Origin": "http://evil.example"}, json={"ids": []}).status_code == 403
     assert client.put("/api/accounts/favorites", headers=lena, json={"ids": ["../etc"]}).status_code == 422
+
+
+def test_invitation_links_in_path_form_open_the_app(monkeypatch):
+    if not main.FRONTEND.is_dir():
+        pytest.skip("frontend not built")
+    token = "x" * 24
+    assert b'id="root"' in client.get(f"/einladung/{token}").content
+    assert client.get("/einladung/kurz").status_code == 404
+    assert client.get("/einladung/" + "a" * 100).status_code == 404

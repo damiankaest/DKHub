@@ -183,7 +183,11 @@ try {
         if (-not $ready) { throw 'DKDirector konnte nicht gestartet werden.' }
     }
 
-    Write-Host "`nDKHub startet auf http://localhost:$port - Beenden mit Strg+C.`n"
+    # The address people open: the public name or the server's LAN address, so links, sign-in cookies of the apps
+    # and shared links all use the same host. localhost only without either.
+    $shownHost = if ($env:DKHUB_PUBLIC_HOST) { $env:DKHUB_PUBLIC_HOST } elseif ($env:DKDIRECTOR_BIND_IP) { $env:DKDIRECTOR_BIND_IP } else { 'localhost' }
+    $shownPort = if ($port -ne '80') { ":$port" } else { '' }
+    Write-Host "`nDKHub startet auf http://$shownHost$shownPort/ - Beenden mit Strg+C.`n"
     Set-Location (Join-Path $root 'backend')
     & $venvPython -m uvicorn main:app --host $hostAddress --port $port
     $exitCode = $LASTEXITCODE

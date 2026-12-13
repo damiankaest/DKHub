@@ -30,6 +30,15 @@ function Get-HubPort {
     return 8000
 }
 
+# The address DKHub is reached under: the name from DKHUB_PUBLIC_HOST, else the server's LAN address
+# (DKDIRECTOR_BIND_IP). Same as the links of the apps; localhost only if neither is set.
+function Get-HubUrl {
+    $envMap = Read-DotEnv
+    $name = if ($env:DKHUB_PUBLIC_HOST) { $env:DKHUB_PUBLIC_HOST } elseif ($envMap['DKHUB_PUBLIC_HOST']) { $envMap['DKHUB_PUBLIC_HOST'] } elseif ($envMap['DKDIRECTOR_BIND_IP']) { $envMap['DKDIRECTOR_BIND_IP'] } else { 'localhost' }
+    $port = Get-HubPort
+    return "http://$name$(if ($port -ne 80) { ":$port" })/"
+}
+
 function Test-Port([int]$Port, [string]$Address = '127.0.0.1') {
     $client = New-Object System.Net.Sockets.TcpClient
     try {

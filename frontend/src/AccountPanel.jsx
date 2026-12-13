@@ -75,7 +75,8 @@ function PasswordForm() {
 }
 
 function InviteLink({ invite, onClose }) {
-  const link = `${location.origin}/?einladung=${invite.token}`;
+  // A path, not a query: messengers link a bare address followed by /?x=y only partly.
+  const link = `${location.origin}/einladung/${invite.token}`;
   const text = `Du bist zu unserem DKHub eingeladen. Öffne den Link im WLAN zu Hause: ${link}`;
   const [copied, setCopied] = useState('');
   async function copy() {

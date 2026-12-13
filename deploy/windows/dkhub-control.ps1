@@ -1,7 +1,7 @@
 ﻿# DKHub in der Taskleiste: Symbol neben der Uhr mit Status, Starten, Stoppen, Neu starten und Updates.
 #   dkhub-control.ps1                 Symbol starten (Standard, ohne Fenster)
 #   dkhub-control.ps1 -Action status | start | stop | restart | version | check-update | update
-param([ValidateSet('tray', 'status', 'start', 'stop', 'restart', 'version', 'check-update', 'update')][string]$Action = 'tray')
+param([ValidateSet('tray', 'status', 'start', 'stop', 'restart', 'version', 'check-update', 'update', 'url')][string]$Action = 'tray')
 $ErrorActionPreference = 'Continue'
 . (Join-Path $PSScriptRoot 'common.ps1')
 
@@ -15,6 +15,7 @@ switch ($Action) {
     'stop' { Stop-DKHub; return }
     'restart' { Restart-DKHub; return }
     'version' { Get-DKHubVersion; return }
+    'url' { Get-HubUrl; return }
     'check-update' { $i = Get-UpdateInfo; "state=$($i.state)"; "behind=$($i.behind)"; "message=$($i.message)"; return }
     'update' { Invoke-Update; return }
 }
@@ -61,7 +62,7 @@ function Add-Item([string]$Text, [scriptblock]$Click) {
 $header = Add-Item 'DKHub' $null; $header.Enabled = $false; $header.Font = New-Object System.Drawing.Font($header.Font, [System.Drawing.FontStyle]::Bold)
 $versionItem = Add-Item ('Version ' + (Get-DKHubVersion)) $null; $versionItem.Enabled = $false
 [void]$menu.Items.Add('-')
-$openItem = Add-Item 'DKHub öffnen' { Start-Process "http://localhost:$((Get-HubPort))/" }
+$openItem = Add-Item 'DKHub öffnen' { Start-Process (Get-HubUrl) }
 [void]$menu.Items.Add('-')
 $jobs = New-Object System.Collections.ArrayList
 $script:updateBehind = 0
@@ -90,7 +91,7 @@ Add-Item 'Symbol beenden (DKHub läuft weiter)' {
     $timer.Stop(); $tray.Visible = $false; [System.Windows.Forms.Application]::Exit()
 } | Out-Null
 
-$tray.Add_DoubleClick({ Start-Process "http://localhost:$((Get-HubPort))/" })
+$tray.Add_DoubleClick({ Start-Process (Get-HubUrl) })
 
 function Update-Status {
     $s = Get-DKHubStatus

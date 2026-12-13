@@ -52,9 +52,9 @@ test('an admin creates an invitation link to share', async ({ page }) => {
   await page.getByRole('button', { name: 'Damian', exact: true }).click();
   await page.getByRole('button', { name: 'Person einladen' }).click();
   expect(role).toBe('member');
-  await expect(page.getByText(/\/\?einladung=einladung-abcdefghijklmnop/)).toBeVisible();
+  await expect(page.getByText(/\/einladung\/einladung-abcdefghijklmnop/)).toBeVisible();
   const whatsapp = page.getByRole('link', { name: 'Per WhatsApp senden' });
-  await expect(whatsapp).toHaveAttribute('href', /^https:\/\/wa\.me\/\?text=.*einladung%3Deinladung-abcdefghijklmnop/);
+  await expect(whatsapp).toHaveAttribute('href', /^https:\/\/wa\.me\/\?text=.*%2Feinladung%2Feinladung-abcdefghijklmnop/);
 });
 
 test('an invited person picks a name and lands signed in', async ({ page }) => {
@@ -66,14 +66,14 @@ test('an invited person picks a name and lands signed in', async ({ page }) => {
     return route.fulfill({ json: { token: 'tok-lena', user: { id: 'u2', name: 'Lena', role: 'member' } } });
   });
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/?einladung=einladung-abcdefghijklmnop');
+  await page.goto('/einladung/einladung-abcdefghijklmnop');
   await expect(page.getByRole('heading', { name: 'Willkommen bei DKHub' })).toBeVisible();
   await page.getByLabel('Dein Name').fill('Lena');
   await page.getByLabel('Passwort (mindestens 8 Zeichen)').fill('noch-ein-passwort');
   await page.getByRole('button', { name: 'Konto anlegen' }).click();
   await expect(page.getByRole('heading', { name: 'Willkommen bei DKHub' })).toHaveCount(0);
   expect(accepted).toEqual({ name: 'Lena', password: 'noch-ein-passwort' });
-  expect(new URL(page.url()).search).toBe('');
+  expect(new URL(page.url()).pathname).toBe('/');
   expect(await page.evaluate(() => localStorage.getItem('dkhub-session'))).toBe('tok-lena');
   await page.getByRole('button', { name: 'Navigation öffnen' }).click();
   await expect(page.getByRole('button', { name: 'Lena', exact: true }).first()).toBeVisible();
@@ -112,4 +112,10 @@ test('the first sign-in takes over the favorites this browser had', async ({ pag
   await page.goto('/');
   await expect.poll(() => saved).toEqual([['coach']]);
   await expect(page.getByRole('button', { name: 'DKCoach aus Favoriten entfernen' })).toBeVisible();
+});
+
+test('older invitation links with a query still work', async ({ page }) => {
+  await page.route('**/api/accounts/invites/einladung-abcdefghijklmnop', route => route.fulfill({ json: { role: 'member', expires: Date.now() / 1000 + 86400 } }));
+  await page.goto('/?einladung=einladung-abcdefghijklmnop');
+  await expect(page.getByRole('heading', { name: 'Willkommen bei DKHub' })).toBeVisible();
 });

@@ -39,7 +39,7 @@ IMAGE_DIR = Path(os.environ.get("DKHUB_IMAGE_DIR", hub_dir() / "images"))
 IMAGE_PATTERN = r"^/api/images/[a-f0-9]{64}\.(png|jpg|webp)$"
 CATALOG_LOCK = Lock()
 FRONTEND = ROOT.parent / "frontend" / "dist"
-RESERVED = {"api", "assets", "docs", "redoc", "openapi", "demo"}
+RESERVED = {"api", "assets", "docs", "redoc", "openapi", "demo", "einladung"}
 ROUTE_PATTERN = r"^[a-z0-9]+(?:-[a-z0-9]+)*$"
 
 
@@ -724,6 +724,10 @@ class HubStaticFiles(StaticFiles):
             if exc.status_code != 404 or scope["method"] not in {"GET", "HEAD"}:
                 raise
             if "/" not in path and any(item.route == path for item in list_apps()):
+                return await super().get_response("index.html", scope)
+            # Invitation links look like /einladung/<token>; the page itself reads the token.
+            # Starlette hands over the path with backslashes on Windows.
+            if re.fullmatch(r"einladung/[A-Za-z0-9_-]{16,64}", path.replace("\\", "/")):
                 return await super().get_response("index.html", scope)
             raise
 

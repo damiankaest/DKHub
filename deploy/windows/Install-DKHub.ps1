@@ -336,7 +336,7 @@ function Start-Installation {
 
 $next.Add_Click({
     if ($script:finished) {
-        if ($openBox.Visible -and $openBox.Checked) { Start-Process "http://localhost:$((Get-HubPort))/" }
+        if ($openBox.Visible -and $openBox.Checked) { Start-Process (Get-HubUrl) }
         $form.Close(); return
     }
     if ($script:index -eq 0) { Show-Page 1 } elseif ($script:index -eq 1) { Start-Installation }

@@ -29,10 +29,10 @@ function App() {
   const appearance = useAppearance();
   const [apps,setApps] = useState([]);
   // An invitation link: /?einladung=<token>
-  const [inviteToken,setInviteToken] = useState(()=>new URLSearchParams(location.search).get('einladung'));
+  // An invitation link: /einladung/<token> (older links: /?einladung=<token>)
+  const [inviteToken,setInviteToken] = useState(()=>location.pathname.match(/^\/einladung\/([A-Za-z0-9_-]+)\/?$/)?.[1] || new URLSearchParams(location.search).get('einladung'));
   function closeInvite() {
-    const url = new URL(location.href); url.searchParams.delete('einladung');
-    history.replaceState(history.state, '', url.pathname + url.search + url.hash);
+    history.replaceState(history.state, '', '/');
     setInviteToken(null);
   }
   const [status,setStatus] = useState('loading');

@@ -138,7 +138,8 @@ if [[ "${DKHUB_ENABLE_DIRECTOR:-0}" == "1" ]]; then
   [[ "$director_ready" == "1" ]] || { echo 'DKDirector konnte nicht gestartet werden.' >&2; exit 1; }
 fi
 printf '\nDKHub startet auf Port %s. Beenden mit Strg+C.\n' "$port"
-printf 'Auf dem Server: http://localhost:%s · im Heimnetz: http://SERVER-IP:%s\n\n' "$port" "$port"
+shown_host="${DKHUB_PUBLIC_HOST:-${DKDIRECTOR_BIND_IP:-localhost}}"
+printf 'Adresse: http://%s%s/\n\n' "$shown_host" "$([[ "$port" == 80 ]] || echo ":$port")"
 cd "$root/backend"
 if [[ "${DKHUB_ENABLE_DIRECTOR:-0}" == "1" ]]; then
   "$venv_python" -m uvicorn main:app --host "${DKHUB_HOST:-0.0.0.0}" --port "$port"
