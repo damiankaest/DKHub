@@ -112,3 +112,26 @@
   .card:not(.card-open):hover,.card:not(.card-open):focus-within,.card:not(.card-open):active,.button:active:not(:disabled),.icon-button:active:not(:disabled) {transform:none}
   .card:not(.card-open):hover :is(.theme-art,.card-image),.card:not(.card-open):focus-within :is(.theme-art,.card-image) {transform:none}
 }
+
+/* Raster: alle Apps auf einen Blick, Kacheln brechen um statt in einer Reihe zu scrollen.
+   Der TV-Modus und die Ansicht "Reihen" behalten das Blättern. */
+.layout-switch {flex:none}
+.layout-switch button {padding-inline:10px}
+.layout-grid .category-track {grid-auto-flow:row; grid-auto-columns:auto; grid-template-columns:repeat(auto-fill,minmax(220px,1fr));
+  overflow:visible; scroll-snap-type:none; gap:16px}
+.layout-grid .category-row.single .category-track {grid-auto-columns:auto}
+.layout-grid .carousel-controls {display:none}
+.layout-grid .card-preview {aspect-ratio:16/10}
+.layout-grid .spotlight {min-height:150px; margin-top:14px}
+.layout-grid .spotlight-title {font-size:clamp(1.3rem,2.2vw,1.8rem)}
+.layout-grid .category-row + .category-row {margin-top:18px}
+@media (max-width:650px) {
+  .layout-grid .category-track,.layout-grid .category-row.single .category-track {grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px}
+  .layout-grid .card-preview {aspect-ratio:4/3}
+  .layout-grid .category-row.single {grid-column:1/-1}
+  /* Two narrow columns: the name gets its own line, description and kind are left out. */
+  .layout-grid .card-title {flex-wrap:wrap}
+  .layout-grid .card-title h3 {flex:1 1 100%; font-size:.98rem; overflow-wrap:normal; word-break:normal; text-overflow:ellipsis; white-space:nowrap; display:block}
+  .layout-grid .card-details p,.layout-grid .card-kind {display:none}
+  .layout-grid .cover-badge {display:none}
+}

@@ -68,6 +68,9 @@ function App() {
     else saveIds('dkhub-favorites',ids);
   }
   const [recent,setRecent] = useState(()=>loadIds('dkhub-recent'));
+  // Library layout: all apps as a grid (default) or one scrolling row per category. Belongs to this browser.
+  const [layout,setLayoutState] = useState(()=>{try{return localStorage.getItem('dkhub-layout')==='rows'?'rows':'grid';}catch{return 'grid';}});
+  const setLayout = next => {setLayoutState(next);try{localStorage.setItem('dkhub-layout',next);}catch{/* Storage may be disabled. */}};
   const routed = useRef(false);
   const cards = useRef(null);
   const catalogHeading = useRef(null);
@@ -246,10 +249,10 @@ function App() {
       {section==='remove' && <RemoveApp app={panel.app} onCancel={closePanel} onRemoved={id=>transition(()=>onRemove(id))}/>}
       {viewer && (openIds.length>1 || selected.mode==='external') && <div className="viewer-toolbar">{viewerActions}</div>}
       {viewer && selected.mode==='external' && <div className="catalog-state"><Icon name="external"/><h2>{selected.name}</h2><p>Diese Anwendung öffnet in einem eigenen Tab.</p><a className="button primary" href={selected.url} onClick={()=>openApp(selected)} target="_blank" rel="noopener noreferrer">Im neuen Tab öffnen</a></div>}
-      <div className={'catalog'+(viewer?' in-app':'')} hidden={!!section || Boolean(inviteToken) || (viewer && selected.mode==='external')}>
+      <div className={'catalog'+(viewer?' in-app':'')+(layout==='grid' && !tv && !viewer?' layout-grid':'')} hidden={!!section || Boolean(inviteToken) || (viewer && selected.mode==='external')}>
         {!viewer && <div ref={catalogHeading} tabIndex={-1}>
           {tv && <div className="tv-tools"><span><Icon name="tv" size={18}/> TV-Modus</span><button className="button quiet tv-exit" onKeyDown={e=>{if(e.key==='ArrowDown'){e.preventDefault();focusTile();}}} onClick={toggleTV}>TV-Modus beenden</button></div>}
-          <CatalogTools count={apps.length} categories={categories} category={currentCategory} setCategory={soft(setCategory)} query={query} setQuery={setQuery} choosing={choosing} onBack={()=>transition(()=>setChoosing(false))} onAdd={()=>show('add')} scope={scope} setScope={soft(setScope)} favoriteCount={apps.filter(a=>favorites.includes(a.id)).length} status={status}/>
+          <CatalogTools count={apps.length} categories={categories} category={currentCategory} setCategory={soft(setCategory)} query={query} setQuery={setQuery} choosing={choosing} onBack={()=>transition(()=>setChoosing(false))} onAdd={()=>show('add')} layout={layout} setLayout={setLayout} scope={scope} setScope={soft(setScope)} favoriteCount={apps.filter(a=>favorites.includes(a.id)).length} status={status}/>
           {showSpotlight && <Spotlight key={spotlightApp.id} app={spotlightApp} reason={recentApp?'Weitermachen':'Dein Favorit'} theme={appearance.visible} favorite={favorites.includes(spotlightApp.id)} onOpen={e=>launch(spotlightApp,e.currentTarget.closest('.spotlight'))} onFavorite={()=>favorite(spotlightApp.id)}/>}
         </div>}
         <div ref={cards} className="cards" data-windows={openIds.length} onKeyDown={tv && !viewer?e=>handleTvNavigation(e,toggleTV):undefined}>
