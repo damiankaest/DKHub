@@ -142,7 +142,7 @@ def test_the_chat_searches_a_big_service_and_answers_with_the_week_plan(hub, mon
         step = len(sent)
         names = [t["name"] for t in body.get("tools", [])]
         if step == 1:
-            assert names == ["endpunkte_suchen"]  # a big service is searched, not offered whole
+            assert [n for n in names if n != "oeffnen"] == ["endpunkte_suchen"]  # a big service is searched, not offered whole
             return {"output": [{"type": "function_call", "name": "endpunkte_suchen", "call_id": "s",
                                 "arguments": json.dumps({"app": "Mealie", "stichworte": "meal plan"})}]}
         if step == 2:
@@ -155,6 +155,6 @@ def test_the_chat_searches_a_big_service_and_answers_with_the_week_plan(hub, mon
     answer = client.post("/api/chat", headers=hub["damian"], json={"message": "Was gibt es diese Woche zu essen?"}).json()
     assert answer["used"] == [{"app": "Mealie", "tool": plans}]
     shown = answer["blocks"][1]["text"]
-    assert shown.splitlines()[0] == "3 Einträge:" and "title: Linsensuppe" in shown and "date: 2026-12-14" in shown
+    assert shown.splitlines()[0] == "3 Einträge:" and "title: Linsensuppe" in shown and "date: 2026-12-14" in shown and "groupId" not in shown
     assert "Linsensuppe" in json.dumps(sent[2], ensure_ascii=False)  # the model learns the preview, not the whole answer
     assert "c9cb37de" not in json.dumps(sent[2])  # ids of the household stay out of the preview

@@ -122,6 +122,15 @@ test('an ordinary question is not taken for a token while a connect block waits'
   const chats = [];
   await page.route('**/api/chat', r => { chats.push(r.request().postDataJSON().message); return r.fulfill({ json: { blocks: [{ type: 'connect', service_id: service, name: 'LiftTrace', prompt: 'Zugang bitte.' }], used: [], data: 'summary' } }); });
   await say(page, 'Letztes Workout?');
+  await expect(log(page).getByText('Zugang bitte.')).toBeVisible();
   await say(page, 'Doch lieber etwas anderes fragen');
   await expect.poll(() => chats).toEqual(['Letztes Workout?', 'Doch lieber etwas anderes fragen']);
+});
+
+test('the server can ask the browser to open an app, which works like the command', async ({ page }) => {
+  await open(page);
+  await page.route('**/api/chat', r => r.fulfill({ json: { blocks: [{ type: 'text', text: 'Ich öffne die Ansicht für dich.' }, { type: 'open_app', name: 'DKCoach' }], used: [], data: 'summary' } }));
+  await say(page, 'öffne mir die ansicht');
+  await expect(page).toHaveURL(/\/coach$/);
+  await expect(log(page).getByText('Ich öffne die Ansicht für dich.')).toBeVisible();
 });

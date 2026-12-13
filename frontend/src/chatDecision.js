@@ -53,7 +53,7 @@ async function findForAction(query,open,call,signal) {
 const OPEN=/^(?:öffne|oeffne|öffnen|starte)\s+(?:(?:die|den|das)\s+)?(.+)$/;
 
 // "Öffne <Name>" against the live catalog. null: the name matches no app of this hub, so it is not a command.
-async function openByName(name,call,signal) {
+export async function openByName(name,call,signal) {
   const data=await call(TOOLS.search,{query:name,match:'name'},signal);
   if (!data.total) return null;
   const first=data.apps[0];

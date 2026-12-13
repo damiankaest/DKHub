@@ -45,7 +45,7 @@ CHAT_LIMIT = (12, 600)      # requests per person within seconds
 CHOOSE_LIMIT = (30, 600)
 MAX_ROUNDS = 5
 MAX_CALLS = 6
-RAW_TEXT_LIMIT = 2000       # what a tool without profile may show the person
+RAW_TEXT_LIMIT = 3800       # what a tool without profile may show the person
 CHOICE_TTL = 900
 CHOICES_PER_PERSON = 60
 LOCK = Lock()
@@ -57,6 +57,7 @@ BIG = 20          # a service with more tools than this is searched, not offered
 FOUND = 8
 SEARCH = "endpunkte_suchen"
 CONNECT = "verbinden"
+OPEN = "oeffnen"
 
 # The seam tests replace; production talks to the OpenAI Responses API.
 call_model = mcp_assistant.openai_response
@@ -115,34 +116,59 @@ def rows_of(payload):
     return None
 
 
-def short(value) -> str:
-    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
-    return text if len(text) <= 60 else text[:57] + "…"
+NOISE = re.compile(r"(^|_)id$|[a-z]Id$", re.IGNORECASE)   # technical keys that tell a person nothing
 
 
-def row_line(row: dict) -> str:
-    return ", ".join(f"{key}: {short(value)}" for key, value in list(row.items())[:8])
+def scalar(value) -> str:
+    if isinstance(value, bool):
+        return "ja" if value else "nein"
+    return str(value)
+
+
+def has_value(key: str, value) -> bool:
+    return value not in (None, "", [], {}) and not NOISE.search(key)
+
+
+def flat(row: dict) -> str:
+    return ", ".join(f"{key}: {scalar(value)}" for key, value in row.items()
+                     if has_value(key, value) and not isinstance(value, (list, dict)))
+
+
+def row_lines(row: dict, limit: int = 12) -> list[str]:
+    """One record readable for a person: its plain fields on one line, nested lists or objects as indented lines."""
+    lines = ["• " + (flat(row) or "–")]
+    for key, value in row.items():
+        if not has_value(key, value):
+            continue
+        parts = value if isinstance(value, list) else [value] if isinstance(value, dict) else []
+        for number, part in enumerate(parts[:limit], 1):
+            text = flat(part) if isinstance(part, dict) else scalar(part)
+            lines.append(f"   {key} {number}: {text}" if len(parts) > 1 else f"   {key}: {text}")
+        if len(parts) > limit:
+            lines.append(f"   … und {len(parts) - limit} weitere")
+    return lines
 
 
 def plain(payload, answer: str) -> str:
     """An answer without a profile as readable text for the person: records one per line, anything else as it came."""
     rows = rows_of(payload)
     if rows:
-        lines = [f"{len(rows)} Einträge:"] + [f"• {row_line(row)}" for row in rows[:12]]
+        lines = [f"{len(rows)} Einträge:"] + [line for row in rows[:12] for line in row_lines(row)]
         return "\n".join(lines + ([f"… und {len(rows) - 12} weitere"] if len(rows) > 12 else []))
+    if isinstance(payload, dict):
+        return "\n".join(row_lines(payload))[1:].lstrip() or answer
     return answer
 
 
 def generic_note(payload, answer: str) -> str:
-    """What the model may learn about an answer it has no profile for: size, field names and a first/last preview."""
+    """What the model may learn about an answer it has no profile for: size, and the first entries as a preview."""
     rows = rows_of(payload)
     if rows:
-        keys = list(dict.fromkeys(key for row in rows[:20] for key in row))[:12]
-        note = f"{len(rows)} Einträge mit den Feldern {', '.join(keys)}. Erster: {row_line(rows[0])}."
-        return note + (f" Letzter: {row_line(rows[-1])}." if len(rows) > 1 else "") + " Die Person sieht die Liste selbst."
+        preview = "\n".join(line for row in rows[:5] for line in row_lines(row, 8))[:1500]
+        return f"{len(rows)} Einträge. Die ersten:\n{preview}\nDie Person sieht die ganze Liste selbst. Fasse knapp zusammen, wiederhole nicht alles."
     if isinstance(payload, dict):
-        return f"Antwort mit den Feldern {', '.join(list(payload)[:12])}: {short(json.dumps(payload, ensure_ascii=False))[:300]}. Die Person sieht sie selbst."
-    return f"Das Werkzeug hat geantwortet ({len(answer)} Zeichen): {answer[:300]}. Die Person sieht die Antwort selbst."
+        return "Antwort:\n" + "\n".join(row_lines(payload))[:1500] + "\nDie Person sieht sie selbst."
+    return f"Das Werkzeug hat geantwortet ({len(answer)} Zeichen): {answer[:600]}. Die Person sieht die Antwort selbst."
 
 
 def within_limit(account_id: str, kind: str, limit: tuple[int, int]) -> None:
@@ -223,7 +249,7 @@ def instructions(mode: str, apps: list[str], missing: list[str] | None = None) -
     missing = missing or []
     if mode == "off" or not (apps or missing):
         return base + ("Du hast keinen Zugriff auf Daten aus den Apps der Person. Sage das offen, wenn danach gefragt wird. "
-                       "Du kannst nichts öffnen, eintragen oder ändern.")
+                       "Du kannst nichts eintragen oder ändern.")
     ask = (f" Diese Apps sind noch nicht mit dem Konto verbunden: {', '.join(missing)}. Passt die Frage zu einer davon, rufe "
            f"`{CONNECT}` mit dem App-Namen auf, damit die Person den Zugang bestätigt, und sage kurz, dass du darauf wartest.") if missing else ""
     if not apps:
@@ -248,7 +274,7 @@ class Choice(BaseModel):
     id: str = Field(min_length=3, max_length=60, pattern=r"^[A-Za-z0-9_-]+$")
 
 
-def build_router(director_request) -> APIRouter:
+def build_router(director_request, app_names=lambda: []) -> APIRouter:
     router = APIRouter()
 
     def person(request: Request) -> dict:
@@ -355,6 +381,12 @@ def build_router(director_request) -> APIRouter:
                               "parameters": {"type": "object", "properties": {"app": {"type": "string", "enum": sorted(searchable)},
                                                                               "stichworte": {"type": "string", "maxLength": 100}},
                                              "required": ["app", "stichworte"], "additionalProperties": False}})
+        names = sorted({name for name in app_names() if name})[:80]
+        if names:
+            functions.append({"type": "function", "name": OPEN, "strict": False,
+                              "description": "Öffnet eine App des Hubs im Browser der Person, wenn sie darum bittet (z. B. „öffne mir die Ansicht“).",
+                              "parameters": {"type": "object", "properties": {"app": {"type": "string", "enum": names}},
+                                             "required": ["app"], "additionalProperties": False}})
         missing = {service["name"]: service for service in unconnected(user)}
         if missing:
             functions.append({"type": "function", "name": CONNECT, "strict": False,
@@ -384,7 +416,17 @@ def build_router(director_request) -> APIRouter:
             for call in requested:
                 calls += 1
                 target = targets.get(call.get("name"))
-                if call.get("name") == CONNECT and missing:
+                if call.get("name") == OPEN and names:
+                    try:
+                        wanted = json.loads(call.get("arguments") or "{}").get("app")
+                    except (ValueError, AttributeError):
+                        wanted = None
+                    if wanted in names:
+                        shown.append({"type": "open_app", "name": wanted})
+                        note = f"{wanted} wird für die Person geöffnet."
+                    else:
+                        note = "Diese App gibt es nicht."
+                elif call.get("name") == CONNECT and missing:
                     try:
                         wanted = missing.get(json.loads(call.get("arguments") or "{}").get("app"))
                     except (ValueError, AttributeError):

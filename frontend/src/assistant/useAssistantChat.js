@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { localFallback, matchCommand, openInChat } from '../chatDecision';
+import { localFallback, matchCommand, openByName, openInChat } from '../chatDecision';
 import { sessionToken } from '../session';
 
 // One input, one thread. Unambiguous commands ("Öffne Mealie") run in the browser and need no model.
@@ -14,10 +14,21 @@ async function post(path,body,signal) {
 const fromBlocks=data=>({blocks:data.blocks,text:''});
 const spokenText=message=>message.text || message.blocks?.find(block=>block.type==='text')?.text || '';
 
+// The server may ask the browser to open an app of the hub (a block of type open_app). The browser resolves the
+// name against its own catalog, so opening works exactly like the command "Öffne …".
+async function withOpening(response,call,signal) {
+  const open=response.blocks?.find(block=>block.type==='open_app');
+  if (!open) return response;
+  const blocks=response.blocks.filter(block=>block.type!=='open_app');
+  const opened=await openByName(open.name,call,signal);
+  if (!opened) return {blocks};
+  return {...opened,text:blocks.some(block=>block.type==='text')?'':opened.text,blocks};
+}
+
 async function answerFreeQuestion(prompt,call,signal,history) {
   if (!sessionToken()) return localFallback(prompt,call,signal);
   try {
-    return fromBlocks(await post('/api/chat',{message:prompt,history},signal));
+    return await withOpening(fromBlocks(await post('/api/chat',{message:prompt,history},signal)),call,signal);
   } catch (err) {
     if (err.status===401 || err.status===503) return localFallback(prompt,call,signal);
     throw err;

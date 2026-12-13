@@ -678,7 +678,7 @@ def director_action(service_id: str, action: str, request: Request, admin_passwo
 # director_request and list_apps are looked up per call, so tests can replace them.
 app.include_router(mcp_router(lambda *args: director_request(*args), lambda: list_apps()))
 app.include_router(app_access.build_router(lambda *args: director_request(*args)))
-app.include_router(assistant_chat.build_router(lambda *args: director_request(*args)))
+app.include_router(assistant_chat.build_router(lambda *args: director_request(*args), lambda: [entry.name for entry in list_apps()]))
 app.include_router(forge_router(lambda *args: director_request(*args),
                                lambda: director_host(),
                                lambda service_id, name, image, url: save_service_tile(service_id, name, image, relink(url))))

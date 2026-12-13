@@ -144,7 +144,7 @@ def test_with_data_off_no_tool_is_offered_and_no_app_is_called(hub, monkeypatch)
     model = Model(says("Ich habe keinen Zugriff auf deine Apps."))
     answer = talk(hub["damian"], model, monkeypatch).json()
     assert answer["data"] == "off" and answer["blocks"][0]["text"].startswith("Ich habe keinen Zugriff")
-    assert "tools" not in model.bodies[0] and App.calls == []
+    assert [t["name"] for t in model.bodies[0]["tools"]] == ["oeffnen"] and App.calls == []  # opening an app is no app data
 
 
 def test_summary_mode_shows_the_person_the_chart_and_gives_the_model_only_aggregates(hub, monkeypatch):
@@ -167,7 +167,7 @@ def test_every_reading_tool_is_offered_without_any_list_and_writing_tools_never(
     model = Model(says("ok"))
     talk(hub["damian"], model, monkeypatch)
     # Nothing was configured. log_set could write and get_and_wipe says it destroys, so neither is offered.
-    assert [t["name"].split("__")[1] for t in model.bodies[0]["tools"]] == ["get_exercise_progress", "get_records", "get_workouts"]
+    assert [t["name"].split("__")[1] for t in model.bodies[0]["tools"] if "__" in t["name"]] == ["get_exercise_progress", "get_records", "get_workouts"]
 
 
 def test_a_tool_the_model_invents_or_that_was_not_offered_is_not_called(hub, monkeypatch):
@@ -182,7 +182,7 @@ def test_two_accounts_get_their_own_data_and_a_person_without_connection_gets_no
     connect(hub["damian"], "token-of-damian")
     lena_model = Model(says("Ohne Verbindung."))
     talk(hub["lena"], lena_model, monkeypatch)
-    assert [t["name"] for t in lena_model.bodies[0]["tools"]] == ["verbinden"]  # she can only be asked to connect
+    assert [t["name"] for t in lena_model.bodies[0]["tools"]] == ["oeffnen", "verbinden"]  # she can only open apps or be asked to connect
     assert App.calls == []
     connect(hub["lena"], "token-of-lena!")
     for headers in (hub["damian"], hub["lena"]):
@@ -233,7 +233,26 @@ def test_a_list_without_profile_is_shown_line_by_line_and_the_model_gets_size_an
     answer = talk(hub["damian"], model, monkeypatch, "Was war mein letztes Workout?").json()
     assert answer["blocks"][1]["text"].splitlines() == ["2 Einträge:", "• date: 2026-12-10, name: Push, sets: 12", "• date: 2026-12-12, name: Pull, sets: 14"]
     sent = json.dumps(model.bodies[1], ensure_ascii=False)
-    assert "2 Einträge mit den Feldern date, name, sets" in sent and "Letzter: date: 2026-12-12" in sent
+    assert "2 Einträge. Die ersten:" in sent and "name: Pull" in sent
+
+
+def test_nested_lists_are_readable_untruncated_and_without_technical_ids(hub, monkeypatch):
+    rows = [{"exercise_id": 2044, "exercise_name": "Cable Bench Press", "superset_id": None, "sets": [
+        {"reps": 10, "weight": 30, "completed": False, "warmup": False, "rpe": None},
+        {"reps": 10, "weight": 32.5, "completed": True, "warmup": False, "rpe": 8}]}]
+    text = assistant_chat.plain({"exercises": rows}, "")
+    assert text.splitlines() == ["1 Einträge:", "• exercise_name: Cable Bench Press",
+                                 "   sets 1: reps: 10, weight: 30, completed: nein, warmup: nein",
+                                 "   sets 2: reps: 10, weight: 32.5, completed: ja, warmup: nein, rpe: 8"]
+    assert "…" not in text and "2044" not in text and "null" not in text and "None" not in text
+
+
+def test_the_model_can_open_an_app_of_the_hub_and_only_one_that_exists(hub, monkeypatch):
+    names = [a["name"] for a in client.get("/api/apps").json()]
+    ok = talk(hub["damian"], Model(asks("oeffnen", {"app": names[0]}), says("Ich öffne sie.")), monkeypatch, "öffne mir die Ansicht").json()
+    assert {"type": "open_app", "name": names[0]} in ok["blocks"]
+    no = talk(hub["damian"], Model(asks("oeffnen", {"app": "Gibt es nicht"}), says("Hm.")), monkeypatch).json()
+    assert all(b["type"] != "open_app" for b in no["blocks"])
 
 
 def test_a_missing_connection_is_asked_for_in_the_chat_with_a_field_for_the_token(hub, monkeypatch):

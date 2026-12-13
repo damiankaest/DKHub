@@ -7,6 +7,7 @@ so a model or a mapper cannot smuggle markup or unbounded data into the chat.
     text        {type, text}
     line_chart  {type, title, x:{label, kind}, y:{label, unit}, series:[{name, points:[{x, y}]}], note?}
     choice      {type, prompt, options:[{id, label, hint?}]}
+    open_app    {type, name}   the chat asks the browser to open that app of the hub (it resolves the name itself)
     connect     {type, service_id, name, prompt, steps?, open?:{port, path}, researched?}
                 the person pastes their own access for one service; the token goes straight to the hub, never
                 through the model. `steps` and `open` tell how to get it (researched by the model, see connect_help)
@@ -131,6 +132,11 @@ def _choice(block: dict) -> dict:
     return {"type": "choice", "prompt": _string(block.get("prompt"), "choice.prompt", 600), "options": clean}
 
 
+def _open_app(block: dict) -> dict:
+    _only(block, {"type", "name"}, "open_app")
+    return {"type": "open_app", "name": _string(block.get("name"), "open_app.name", 80)}
+
+
 SERVICE_ID = re.compile(r"^dkhub-[a-f0-9]{32}$")
 
 
@@ -158,7 +164,7 @@ def _connect(block: dict) -> dict:
     return out
 
 
-_KINDS = {"text": _text, "line_chart": _line_chart, "choice": _choice, "connect": _connect}
+_KINDS = {"text": _text, "line_chart": _line_chart, "choice": _choice, "connect": _connect, "open_app": _open_app}
 
 
 def validate_blocks(blocks: Any) -> list[dict]:
