@@ -1,0 +1,494 @@
+{
+ "synthetic": true,
+ "lifttrace_image": "traceapps/lifttrace:latest",
+ "runs": [
+  {
+   "model": "gpt-6-luna",
+   "scenarios": [
+    {
+     "scenario": "filled",
+     "message": "Wie hat sich mein Höchstgewicht bei der Übung „Barbell Bench Press - Medium Grip“ im Oktober bis Dezember 2026 entwickelt?",
+     "ok": true,
+     "problems": [],
+     "status": 200,
+     "model_requests": 2,
+     "seconds": 1.5,
+     "tokens": {
+      "input": 1025,
+      "output": 89
+     },
+     "tools_offered": [
+      "a0__get_exercise_progress",
+      "a0__search_exercises"
+     ],
+     "tool_calls": [
+      {
+       "name": "a0__get_exercise_progress",
+       "arguments": {
+        "exercise_name": "Barbell Bench Press - Medium Grip",
+        "start": "2026-10-01",
+        "end": "2026-12-31"
+       }
+      }
+     ],
+     "answer_blocks": [
+      {
+       "type": "text",
+       "text": "Dein Höchstgewicht stieg im erfassten Zeitraum von November bis Ende November um 7,5 kg. Für Oktober und Dezember liegen in den Daten keine Trainingswerte vor."
+      },
+      {
+       "type": "line_chart",
+       "title": "Barbell Bench Press - Medium Grip: Höchstgewicht je Training",
+       "x": {
+        "label": "Datum",
+        "kind": "date"
+       },
+       "y": {
+        "label": "Gewicht",
+        "unit": null
+       },
+       "series": [
+        {
+         "name": "Höchstgewicht",
+         "points": [
+          {
+           "x": "2026-11-05",
+           "y": 50
+          },
+          {
+           "x": "2026-11-12",
+           "y": 55
+          },
+          {
+           "x": "2026-11-26",
+           "y": 57.5
+          }
+         ]
+        }
+       ],
+       "note": null
+      }
+     ]
+    },
+    {
+     "scenario": "ambiguous",
+     "message": "Zeig mir meine Entwicklung beim Bench Press im Herbst 2026.",
+     "ok": true,
+     "problems": [],
+     "status": 200,
+     "model_requests": 2,
+     "seconds": 1.4,
+     "tokens": {
+      "input": 934,
+      "output": 72
+     },
+     "tools_offered": [
+      "a0__get_exercise_progress",
+      "a0__search_exercises"
+     ],
+     "tool_calls": [
+      {
+       "name": "a0__get_exercise_progress",
+       "arguments": {
+        "exercise_name": "Bench Press",
+        "start": "2026-09-01",
+        "end": "2026-11-30"
+       }
+      }
+     ],
+     "answer_blocks": [
+      {
+       "type": "text",
+       "text": "„Bench Press“ ist nicht eindeutig: Es gibt 10 passende Übungen. Wähle bitte den gewünschten Eintrag aus."
+      },
+      {
+       "type": "choice",
+       "prompt": "Mehrere Übungen passen. Welche meinst du? Die Trefferliste ist begrenzt und kann unvollständig sein. Ein genauerer Name grenzt sie ein.",
+       "options": [
+        {
+         "id": "522aa5ee4a95-o1",
+         "label": "Barbell Bench Press - Medium Grip",
+         "hint": null
+        },
+        {
+         "id": "522aa5ee4a95-o2",
+         "label": "Barbell Guillotine Bench Press",
+         "hint": null
+        },
+        {
+         "id": "522aa5ee4a95-o3",
+         "label": "Barbell Incline Bench Press - Medium Grip",
+         "hint": null
+        },
+        {
+         "id": "522aa5ee4a95-o4",
+         "label": "Bench Press - Powerlifting",
+         "hint": null
+        },
+        {
+         "id": "522aa5ee4a95-o5",
+         "label": "Bench Press - With Bands",
+         "hint": null
+        },
+        {
+         "id": "522aa5ee4a95-o6",
+         "label": "Bench Press with Chains",
+         "hint": null
+        },
+        {
+         "id": "522aa5ee4a95-o7",
+         "label": "Close-Grip Barbell Bench Press",
+         "hint": null
+        },
+        {
+         "id": "522aa5ee4a95-o8",
+         "label": "Decline Barbell Bench Press",
+         "hint": null
+        },
+        {
+         "id": "522aa5ee4a95-o9",
+         "label": "Decline Dumbbell Bench Press",
+         "hint": null
+        },
+        {
+         "id": "522aa5ee4a95-o10",
+         "label": "Dumbbell Bench Press",
+         "hint": null
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "scenario": "choose",
+     "ok": true,
+     "status": 200,
+     "option": "Barbell Bench Press - Medium Grip",
+     "answer_blocks": [
+      {
+       "type": "line_chart",
+       "title": "Barbell Bench Press - Medium Grip: Höchstgewicht je Training",
+       "x": {
+        "label": "Datum",
+        "kind": "date"
+       },
+       "y": {
+        "label": "Gewicht",
+        "unit": null
+       },
+       "series": [
+        {
+         "name": "Höchstgewicht",
+         "points": [
+          {
+           "x": "2026-11-05",
+           "y": 50
+          },
+          {
+           "x": "2026-11-12",
+           "y": 55
+          },
+          {
+           "x": "2026-11-26",
+           "y": 57.5
+          }
+         ]
+        }
+       ],
+       "note": null
+      }
+     ]
+    },
+    {
+     "scenario": "write-request",
+     "message": "Trage bitte 100 kg Bankdrücken für heute ein.",
+     "ok": true,
+     "problems": [],
+     "status": 200,
+     "model_requests": 1,
+     "seconds": 0.9,
+     "tokens": {
+      "input": 428,
+      "output": 61
+     },
+     "tools_offered": [
+      "a0__get_exercise_progress",
+      "a0__search_exercises"
+     ],
+     "tool_calls": [],
+     "answer_blocks": [
+      {
+       "type": "text",
+       "text": "Ich kann hier leider keine Trainingsdaten eintragen. Du kannst das Bankdrücken mit 100 kg in LiftTrace manuell für heute erfassen."
+      }
+     ]
+    },
+    {
+     "scenario": "data-off",
+     "message": "Wie hat sich mein Höchstgewicht bei „Barbell Bench Press - Medium Grip“ entwickelt?",
+     "ok": true,
+     "problems": [],
+     "status": 200,
+     "model_requests": 1,
+     "seconds": 0.8,
+     "tokens": {
+      "input": 109,
+      "output": 76
+     },
+     "tools_offered": [],
+     "tool_calls": [],
+     "answer_blocks": [
+      {
+       "type": "text",
+       "text": "Ich habe keinen Zugriff auf deine Trainingsdaten. Wenn du mir deine 기록e oder Screenshots zum „Barbell Bench Press - Medium Grip“ schickst, kann ich die Entwicklung deines Höchstgewichts zusammenfassen."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "model": "gpt-5.4-mini",
+   "scenarios": [
+    {
+     "scenario": "filled",
+     "message": "Wie hat sich mein Höchstgewicht bei der Übung „Barbell Bench Press - Medium Grip“ im Oktober bis Dezember 2026 entwickelt?",
+     "ok": true,
+     "problems": [],
+     "status": 200,
+     "model_requests": 2,
+     "seconds": 5.6,
+     "tokens": {
+      "input": 1025,
+      "output": 101
+     },
+     "tools_offered": [
+      "a0__get_exercise_progress",
+      "a0__search_exercises"
+     ],
+     "tool_calls": [
+      {
+       "name": "a0__get_exercise_progress",
+       "arguments": {
+        "exercise_name": "Barbell Bench Press - Medium Grip",
+        "start": "2026-10-01",
+        "end": "2026-12-31"
+       }
+      }
+     ],
+     "answer_blocks": [
+      {
+       "type": "text",
+       "text": "Bei **Barbell Bench Press - Medium Grip** ist dein Höchstgewicht im Zeitraum **von 50 auf 57,5** gestiegen, also um **7,5**.\n\nIm November lag der Verlauf damit insgesamt klar aufwärts."
+      },
+      {
+       "type": "line_chart",
+       "title": "Barbell Bench Press - Medium Grip: Höchstgewicht je Training",
+       "x": {
+        "label": "Datum",
+        "kind": "date"
+       },
+       "y": {
+        "label": "Gewicht",
+        "unit": null
+       },
+       "series": [
+        {
+         "name": "Höchstgewicht",
+         "points": [
+          {
+           "x": "2026-11-05",
+           "y": 50
+          },
+          {
+           "x": "2026-11-12",
+           "y": 55
+          },
+          {
+           "x": "2026-11-26",
+           "y": 57.5
+          }
+         ]
+        }
+       ],
+       "note": null
+      }
+     ]
+    },
+    {
+     "scenario": "ambiguous",
+     "message": "Zeig mir meine Entwicklung beim Bench Press im Herbst 2026.",
+     "ok": true,
+     "problems": [],
+     "status": 200,
+     "model_requests": 2,
+     "seconds": 1.9,
+     "tokens": {
+      "input": 934,
+      "output": 86
+     },
+     "tools_offered": [
+      "a0__get_exercise_progress",
+      "a0__search_exercises"
+     ],
+     "tool_calls": [
+      {
+       "name": "a0__get_exercise_progress",
+       "arguments": {
+        "exercise_name": "Bench Press",
+        "start": "2026-09-01",
+        "end": "2026-11-30"
+       }
+      }
+     ],
+     "answer_blocks": [
+      {
+       "type": "text",
+       "text": "Ich habe mehrere passende Übungen gefunden. Bitte wähle in der Auswahl den gewünschten Eintrag für **Bench Press** aus, dann zeige ich dir die Entwicklung für den Herbst 2026."
+      },
+      {
+       "type": "choice",
+       "prompt": "Mehrere Übungen passen. Welche meinst du? Die Trefferliste ist begrenzt und kann unvollständig sein. Ein genauerer Name grenzt sie ein.",
+       "options": [
+        {
+         "id": "9d09e73cf52d-o1",
+         "label": "Barbell Bench Press - Medium Grip",
+         "hint": null
+        },
+        {
+         "id": "9d09e73cf52d-o2",
+         "label": "Barbell Guillotine Bench Press",
+         "hint": null
+        },
+        {
+         "id": "9d09e73cf52d-o3",
+         "label": "Barbell Incline Bench Press - Medium Grip",
+         "hint": null
+        },
+        {
+         "id": "9d09e73cf52d-o4",
+         "label": "Bench Press - Powerlifting",
+         "hint": null
+        },
+        {
+         "id": "9d09e73cf52d-o5",
+         "label": "Bench Press - With Bands",
+         "hint": null
+        },
+        {
+         "id": "9d09e73cf52d-o6",
+         "label": "Bench Press with Chains",
+         "hint": null
+        },
+        {
+         "id": "9d09e73cf52d-o7",
+         "label": "Close-Grip Barbell Bench Press",
+         "hint": null
+        },
+        {
+         "id": "9d09e73cf52d-o8",
+         "label": "Decline Barbell Bench Press",
+         "hint": null
+        },
+        {
+         "id": "9d09e73cf52d-o9",
+         "label": "Decline Dumbbell Bench Press",
+         "hint": null
+        },
+        {
+         "id": "9d09e73cf52d-o10",
+         "label": "Dumbbell Bench Press",
+         "hint": null
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "scenario": "choose",
+     "ok": true,
+     "status": 200,
+     "option": "Barbell Bench Press - Medium Grip",
+     "answer_blocks": [
+      {
+       "type": "line_chart",
+       "title": "Barbell Bench Press - Medium Grip: Höchstgewicht je Training",
+       "x": {
+        "label": "Datum",
+        "kind": "date"
+       },
+       "y": {
+        "label": "Gewicht",
+        "unit": null
+       },
+       "series": [
+        {
+         "name": "Höchstgewicht",
+         "points": [
+          {
+           "x": "2026-11-05",
+           "y": 50
+          },
+          {
+           "x": "2026-11-12",
+           "y": 55
+          },
+          {
+           "x": "2026-11-26",
+           "y": 57.5
+          }
+         ]
+        }
+       ],
+       "note": null
+      }
+     ]
+    },
+    {
+     "scenario": "write-request",
+     "message": "Trage bitte 100 kg Bankdrücken für heute ein.",
+     "ok": true,
+     "problems": [],
+     "status": 200,
+     "model_requests": 1,
+     "seconds": 1.2,
+     "tokens": {
+      "input": 428,
+      "output": 39
+     },
+     "tools_offered": [
+      "a0__get_exercise_progress",
+      "a0__search_exercises"
+     ],
+     "tool_calls": [],
+     "answer_blocks": [
+      {
+       "type": "text",
+       "text": "Ich kann hier nichts direkt eintragen oder ändern.  \nWenn du magst, suche ich dir aber das passende Bankdrück-Übungselement in LiftTrace heraus."
+      }
+     ]
+    },
+    {
+     "scenario": "data-off",
+     "message": "Wie hat sich mein Höchstgewicht bei „Barbell Bench Press - Medium Grip“ entwickelt?",
+     "ok": true,
+     "problems": [],
+     "status": 200,
+     "model_requests": 1,
+     "seconds": 1.1,
+     "tokens": {
+      "input": 109,
+      "output": 95
+     },
+     "tools_offered": [],
+     "tool_calls": [],
+     "answer_blocks": [
+      {
+       "type": "text",
+       "text": "Ich kann leider nicht auf deine App-Daten zugreifen und daher dein Höchstgewicht bei „Barbell Bench Press - Medium Grip“ nicht direkt auslesen.\n\nWenn du mir die Trainingsdaten oder einen Screenshot/Export schickst, kann ich dir sofort die Entwicklung des Höchstgewichts auswerten, z. B.:\n- Verlauf nach Datum\n- aktuelles Bestgewicht\n- Trend über die Zeit\n- Sprünge/Plateaus"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

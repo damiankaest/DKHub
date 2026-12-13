@@ -14,7 +14,6 @@ Safety
 
 import argparse
 import json
-import re
 import secrets
 import subprocess
 import sys
@@ -117,6 +116,35 @@ def write(client, tool, **arguments):
     return client.call(tool, arguments)
 
 
+def seed(client):
+    """Write the synthetic sessions through the supported write tool; returns the exercise ids of this instance."""
+    # --- synthetic data through the supported write tool
+    # The exercise catalog is imported in the background right after the first start.
+    for _ in range(90):
+        if structured(client, "search_exercises", query="bench press", limit=10)[1].get("count"):
+            break
+        time.sleep(1)
+    else:
+        raise SystemExit("The exercise catalog stayed empty.")
+    ids = {}
+    for exercise in (A, B):
+        _, found, _ = structured(client, "search_exercises", query=exercise, limit=10)
+        match = [row for row in found["exercises"] if row["name"] == exercise]
+        assert len(match) == 1, f"catalog has no unique '{exercise}'; found: {[r['name'] for r in found['exercises']]}"
+        ids[exercise] = match[0]["exercise_id"]
+    for exercise, sessions in SESSIONS.items():
+        for date, sets in sessions:
+            for weight, reps, extra in sets:
+                arguments = {"exercise_id": ids[exercise], "date": date, "weight": weight, "reps": reps}
+                if extra == "warmup": arguments["warmup"] = True
+                elif extra == "skipped": arguments["completed"] = False
+                elif extra is not None: arguments["rpe"] = extra
+                answer = write(client, "log_set", **arguments)
+                assert not answer.startswith("Fehler des Werkzeugs"), f"log_set failed for {exercise} {date}: {answer[:120]}"
+    print(f"logged {sum(len(s) for v in SESSIONS.values() for _, s in v)} sets in {sum(len(v) for v in SESSIONS.values())} sessions")
+    return ids
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--keep", action="store_true")
@@ -144,30 +172,7 @@ def main():
         tools = {tool["name"]: tool for tool in client.tools()}
         print("tools:", ", ".join(sorted(tools)))
 
-        # --- synthetic data through the supported write tool
-        # The exercise catalog is imported in the background right after the first start.
-        for _ in range(90):
-            if structured(client, "search_exercises", query="bench press", limit=10)[1].get("count"):
-                break
-            time.sleep(1)
-        else:
-            raise SystemExit("The exercise catalog stayed empty.")
-        ids = {}
-        for exercise in (A, B):
-            _, found, _ = structured(client, "search_exercises", query=exercise, limit=10)
-            match = [row for row in found["exercises"] if row["name"] == exercise]
-            assert len(match) == 1, f"catalog has no unique '{exercise}'; found: {[r['name'] for r in found['exercises']]}"
-            ids[exercise] = match[0]["exercise_id"]
-        for exercise, sessions in SESSIONS.items():
-            for date, sets in sessions:
-                for weight, reps, extra in sets:
-                    arguments = {"exercise_id": ids[exercise], "date": date, "weight": weight, "reps": reps}
-                    if extra == "warmup": arguments["warmup"] = True
-                    elif extra == "skipped": arguments["completed"] = False
-                    elif extra is not None: arguments["rpe"] = extra
-                    answer = write(client, "log_set", **arguments)
-                    assert not answer.startswith("Fehler des Werkzeugs"), f"log_set failed for {exercise} {date}: {answer[:120]}"
-        print(f"logged {sum(len(s) for v in SESSIONS.values() for _, s in v)} sets in {sum(len(v) for v in SESSIONS.values())} sessions")
+        ids = seed(client)
 
         def expected(exercise):
             """What a correct 'max weight per session' is, from what was logged (completed working sets only)."""

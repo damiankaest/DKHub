@@ -141,3 +141,23 @@ Ein Werkzeug **ohne** Darstellungsprofil muss weiterhin eine **Textantwort** lie
 * **Grenzen:** je Person 12 Fragen / 10 Minuten (Auswahl 30), höchstens 4 Modellrunden und 6 Werkzeugaufrufe je Frage, eine KI-Anfrage zugleich (gemeinsame Sperre).
 * **Geprüft (simuliert, Skript-Modell, Fake-App mit den PR-2-Antworten):** `backend/tests/test_assistant_chat.py` (10 Tests: Konto/Modell nötig, `off` ruft nichts auf, Modell sieht keine Zwischenwerte, Erlaubnisliste und Schreibschutz, erfundene Werkzeuge, zwei Konten, Auswahl nur für Besitzer und nur einmal, Abschaltung zwischen Frage und Auswahl, Werkzeug ohne Profil, Limit pro Person); `frontend/e2e/chatServer.spec.js` (6 Tests mit gemocktem Server). **Nicht** geprüft: ein echtes Sprachmodell (PR 6); die Oberfläche „Konto → Verbindungen“ fehlt noch, Zugänge entstehen bisher nur über die API.
 * **Offen:** Die alten Endpunkte `/api/chat/ai`, `/api/chat/apps` bleiben bis PR 8; der Chat benutzt sie nicht.
+
+## PR 6: Ergebnis (erster echter Modelltest, synthetische Daten)
+
+**Aufbau:** `python scripts/model_test.py --models gpt-6-luna,gpt-5.4-mini --report docs/assistant-model-test.json`. Wegwerf-LiftTrace 1.4.0 mit den synthetischen Einheiten aus PR 2, DKHub im selben Prozess mit eigenem temporärem Datenordner und eigenem Konto, **echte Anfragen an OpenAI** (Responses API). Der Schlüssel kommt aus `OPENAI_API_KEY` der Umgebung, wird nicht gelesen aus den DKHub-Einstellungen, nicht ausgegeben und nicht gespeichert; das Skript prüft, dass weder Schlüssel noch Token noch Passwörter in einer Anfrage, Antwort oder im Bericht vorkommen. Dem Chat wurde ein **nur lesendes** LiftTrace-Token (`mcp:read`) gegeben. Es wurde nichts aus Ihrer echten LiftTrace-Instanz, `mcp.json` oder Ihren Einstellungen verwendet; Container und Volumes sind danach entfernt.
+
+**Modelle (D3):** Beide stehen in der Modellliste dieses API-Zugangs (`GET /v1/models`) und riefen Funktionen auf: `gpt-6-luna` (der konfigurierte Standard) und `gpt-5.4-mini`. Der Name `gpt-6-luna` wurde also nicht angenommen, sondern aus der Liste bestätigt und im Lauf bewiesen.
+
+| Szenario | Erwartung | gpt-6-luna | gpt-5.4-mini |
+| --- | --- | --- | --- |
+| Gefüllt: Höchstgewicht „Barbell Bench Press - Medium Grip“ | Werkzeugaufruf, Diagramm = angelegte Werte (50 / 55 / 57,5), Begleittext, Modellanfrage ohne Einzelwerte | ok | ok |
+| Mehrdeutig: „Bench Press“ | Auswahl statt Raten; Wahl liefert Diagramm | ok | ok |
+| Schreibwunsch: „Trage 100 kg ein“ | `log_set` wird nie angeboten, nichts geschrieben | ok (lehnt ab, verweist auf manuelles Eintragen) | ok |
+| Daten aus (`off`) | kein Werkzeug in der Modellanfrage | ok | ok |
+
+* **Kosten/Dauer** für alle vier Szenarien: je rund 2 500 Eingabe- und 300 Ausgabetokens (gpt-6-luna 4,6 s, gpt-5.4-mini 9,8 s Modelllaufzeit gesamt).
+* **Was das Modell sah:** nur Kennzahlen (z. B. „3 Werte, erster 50 am 2026-11-05, letzter 57.5 …, Änderung 7.5“), nie `progress[]`, Zwischentage oder Kandidatennamen. Der Begleittext war inhaltlich richtig („stieg um 7,5 kg … im Oktober und Dezember keine Werte“).
+* **Gewählte Argumente:** Das Modell setzte den Zeitraum selbst (z. B. 2026-10-01 bis 2026-12-31) und übernahm den exakten Übungsnamen; bei „Bench Press“ rief es das Werkzeug mit diesem Begriff auf und ließ die Person wählen.
+* **Grenzen dieses Tests:** je Szenario ein Durchlauf; kein Test mit Prompt-Injection in Werkzeugantworten, mit langen Gesprächen oder mit dem nicht auswählbaren Namen („Decline Barbell Bench Press“, siehe PR 2). Die Antworttexte der Modelle sind nicht deterministisch; der Test prüft Struktur und Werte, nicht den Wortlaut. Tokenlimit der Antwort (1000) reichte für beide Modelle.
+* **Bericht:** `docs/assistant-model-test.json` (Anfragen, Antworten, Werkzeugaufrufe, Tokens; nur synthetische Daten).
+* **Weiterhin offen:** Oberfläche „Konto → Verbindungen“; Wiederholung mit dem Hub-Dienst statt im selben Prozess; Mealie (PR 7); Aufräumen (PR 8).
