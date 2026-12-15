@@ -828,6 +828,33 @@ def forge_runtime(project_id, payload):
     return Postgres().project_args(project_id) if payload.postgres else nullcontext(())
 
 
+def forge_volumes(service_id, payload, image, current=None):
+    """Only allow the project-owned /data mount, never an image-selected host path."""
+    data = Volume(service_id, "data", "/data")
+    if payload.sqlite:
+        return [data]
+    if not payload.postgres:
+        return []
+    if current and current["volumes"] == [volume_view(data)]:
+        return [data]  # Preserve an existing mount even when rolling back to an older image.
+    enabled = docker("image", "inspect", "--format",
+                     '{{index .Config.Labels "io.dkforge.media"}}', image).strip()
+    return [data] if enabled == "true" else []
+
+
+def record_forge_release(service, volumes):
+    sid = service["id"]
+    definition = load_definition(sid, required=False)
+    if volumes and not definition:
+        save_definition(sid, service["name"], service["image"], 8000, service["host_ip"],
+                        service["host_port"], volumes)
+    elif definition and definition[1] != volumes:
+        write_definition(definition_path(sid), {**definition[0], "image": service["image"],
+                         "volumes": [asdict(v) for v in volumes]}, replace=True)
+    else:
+        set_definition_image(sid, service["image"])
+
+
 def forge_storage(service, payload, volumes):
     if (service["volumes"] != list(map(volume_view, volumes))
             or service.get("forge_postgres", False) != payload.postgres):
@@ -844,7 +871,7 @@ def start_forge(project_id: str, payload: ForgeInstall, x_director_token: str = 
     check_token(x_director_token)
     service_id, image = forge_identity(project_id)
     ip = binding_ip()
-    volumes = [Volume(service_id, "data", "/data")] if payload.sqlite else []
+    volumes = forge_volumes(service_id, payload, image)
     with service_data_operation():
         if container_exists(service_id):
             service = inspect_forge_service(project_id, service_id, image)
@@ -919,7 +946,9 @@ def release_forge(project_id: str, payload: ForgeRelease, x_director_token: str 
             except HTTPException:
                 serving = None
             if serving:
-                set_definition_image(service_id, serving["image"])
+                recovered = forge_volumes(service_id, payload, serving["image"], serving)
+                forge_storage(serving, payload, recovered)
+                record_forge_release(serving, recovered)
                 docker("rm", "--", previous)
             else:
                 restore_previous()
@@ -929,11 +958,17 @@ def release_forge(project_id: str, payload: ForgeRelease, x_director_token: str 
         if old["state"] != "running" or not old["fixed_port"] or not old["host_port"]:
             raise HTTPException(409, "Starte den Dienst mit seinem festen Port vor der Neuveröffentlichung.")
         docker("image", "inspect", image)
-        volumes = [Volume(service_id, "data", "/data")] if payload.sqlite else []
-        forge_storage(old, payload, volumes)
+        volumes = forge_volumes(service_id, payload, image, old)
+        add_media = bool(payload.postgres and volumes and not old["volumes"])
+        forge_storage(old, payload, [] if add_media else volumes)
         issue = storage_issue(old, verify=True)
         if issue:
             raise HTTPException(409, issue)
+        if add_media:
+            try:
+                volumes = volume_engine().provision(service_id, [("data", "/data")])
+            except BackupError as exc:
+                raise HTTPException(502, f"Medienvolume nicht verfügbar: {exc}") from exc
         with forge_runtime(project_id, payload) as runtime:
             docker("rename", service_id, previous)
             try:
@@ -941,7 +976,7 @@ def release_forge(project_id: str, payload: ForgeRelease, x_director_token: str 
                 launch_service(service_id, old["name"], image, 8000, old["host_ip"], old["host_port"],
                                volumes, forge_id=project_id, runtime=runtime)
                 service = wait_for_forge(project_id, service_id, image)
-                set_definition_image(service_id, image)
+                record_forge_release(service, volumes)
             except (HTTPException, OSError) as exc:
                 try:
                     restore_previous()
