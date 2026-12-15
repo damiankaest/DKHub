@@ -1,0 +1,67 @@
+{
+  "template_version": 2,
+  "description": "DKStudio ist eine persönliche, KI-gestützte Kreativwerkstatt. Sie begleitet spontane Ideen von der ersten Eingabe bis zu umsetzbaren Projekten und ermöglicht optional deren filmische Dokumentation. Im Mittelpunkt steht ein flexibler, interaktiver Entwicklungsprozess statt klassischer Notizen oder starrer Projektverwaltung.",
+  "audience": "Einzelne Kreative und Creator, die Ideen entwickeln, praktisch umsetzen und bei Bedarf filmisch festhalten möchten.",
+  "design": "Responsives, cineastisches Interface mit dunklem Anthrazit, warmen Bernsteinakzenten, klarer Typografie, großzügigen Bildflächen und dezenten Animationen. Drei Leitbereiche: Ideenwerkstatt, Projektstudio und DKRegisseur. Bedienkonzepte und visuelle Details bleiben anpassbar.",
+  "pages": [
+    "Ideen- und Projektübersicht mit Schnellerfassung und Entwicklungsstatus",
+    "Ideenwerkstatt für geführte Entwicklung, Varianten und Inspiration",
+    "Projektstudio für flexible Planung, Materialien, Kosten und Arbeitsschritte",
+    "DKRegisseur mit Storyentwicklung, Szenen, Shots und Drehfortschritt",
+    "Medienbibliothek und projektbezogene Aufnahmen",
+    "Creator-Profil, Equipment und persönlicher Lernfortschritt"
+  ],
+  "features": [
+    "Schnellerfassung kreativer Ideen mit flexiblem Entwicklungsstatus.",
+    "Interaktive KI-Ideenwerkstatt mit schrittweiser Entwicklung, Rückfragen, Konzeptvarianten, Auswahl, Kombination und Neugenerierung.",
+    "Visuelle Inspirationen, Moodboards und kreative Konzeptentwicklung.",
+    "Flexible Projektplanung für Materialien, Werkzeuge, Kosten und Arbeitsschritte ohne verpflichtende Detailplanung.",
+    "Creator-Profil mit Stilreglern für Humor, Selbstironie, Inszenierung, Planung, Bildsprache und Erzählweise.",
+    "Optionaler DKRegisseur mit interaktiver Storyentwicklung, Spannungsbögen, Akten, Szenen und Shots.",
+    "Gamifizierter Live-Regisseur mit Haupt- und Nebenquests, flexiblen filmischen Etappenzielen und dynamischer Storyanpassung.",
+    "Equipmentverwaltung und Kameramentor für Kameraeinstellungen, Perspektiven, Licht und Bildkomposition.",
+    "KI-Analyse der Drehumgebung und des aufgenommenen Materials mit Hinweisen auf fehlende Aufnahmen.",
+    "Foto- und Videoaufnahme, Medienimport, Medienbibliothek und KI-gestützte Schnittplanung.",
+    "Persönlicher Lernpfad für Storytelling, Kameraführung und Beleuchtung.",
+    "Responsive PWA mit persistenter Speicherung und DKHub-Integration."
+  ],
+  "data_model": [
+    "Idee/Projekt: Titel, Kurzbeschreibung, Entwicklungsstatus, Tags, Zeitstempel und Verknüpfungen.",
+    "Entwicklungsschritt: Rückfragen, Vorschläge, Varianten, Entscheidungen und überarbeitete Konzepte.",
+    "Planung: Materialien, Werkzeuge, geschätzte Kosten und optionale Arbeitsschritte.",
+    "Creator-Profil: Stilregler, Präferenzen und Lernfortschritt.",
+    "Drehprojekt: Storyelemente, Etappenziele, Quests, Szenen, Shots und Equipment.",
+    "Medienelement: Datei-Referenz, Typ, Projektzuordnung und optionale Analysehinweise."
+  ],
+  "roadmap": [
+    "1. Technisches Grundgerüst mit React/Vite, FastAPI und PostgreSQL erstellen.",
+    "2. Ideenübersicht und unkomplizierte Erfassung kreativer Vorhaben entwickeln.",
+    "3. Interaktive KI-Ideenwerkstatt als erstes vollständig nutzbares Modul implementieren.",
+    "4. Kreative Konzeptentwicklung und visuelle Inspirationen ergänzen.",
+    "5. Flexible Projekt- und Umsetzungsplanung entwickeln.",
+    "6. Persönliches Creator-Profil und Equipmentverwaltung implementieren.",
+    "7. DKRegisseur mit interaktiver Storyentwicklung, Spannungsbögen und Akten entwickeln.",
+    "8. Gamifizierten Live-Regisseur zur Begleitung während der Projektumsetzung entwickeln.",
+    "9. Interaktiven Kamera- und Beleuchtungsmentor ergänzen.",
+    "10. Medienaufnahme, Medienimport und Vollständigkeitsprüfung implementieren.",
+    "11. Persönliches Lern- und Fähigkeitensystem entwickeln.",
+    "12. Schnittplanung, PWA-Funktionen und abschließende Optimierung."
+  ],
+  "assumptions": [
+    "Eigenständiger containerisierter Dienst innerhalb von DKHub.",
+    "React/Vite als Frontend und FastAPI als Backend.",
+    "Gemeinsames PostgreSQL mit eigener Projektdatenbank.",
+    "Zunächst für die persönliche Nutzung ausgelegt.",
+    "Vorhandene KI-Konfiguration und Integrationsmöglichkeiten von DKHub prüfen und möglichst wiederverwenden.",
+    "Persistente Speicherung von Ideen, Entwicklungsschritten und Nutzerentscheidungen.",
+    "Strukturierte KI-Antworten für interaktive Auswahlmöglichkeiten und geführte Entwicklungsprozesse.",
+    "Modulare Trennung von Ideenwerkstatt, Projektstudio und DKRegisseur innerhalb einer gemeinsamen Anwendung.",
+    "Persistente Docker-Volumes für große Bild- und Videodateien.",
+    "Responsive und später als PWA installierbare Webanwendung.",
+    "Automatisierte Tests für die schrittweise Entwicklung.",
+    "Das initiale Grundgerüst soll erweiterbar sein, ohne sämtliche geplanten Fachfunktionen vorwegzunehmen."
+  ],
+  "name": "DKStudio",
+  "sqlite": false,
+  "postgres": true
+}

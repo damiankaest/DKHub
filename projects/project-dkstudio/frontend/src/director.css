@@ -1,0 +1,48 @@
+.studio-tabs { display:flex; gap:1.5rem; border-bottom:1px solid var(--line); margin-top:1rem }
+.studio-tabs button { padding:.85rem 0; color:var(--muted); border-bottom:2px solid transparent }
+.studio-tabs [aria-pressed=true] { border-color:currentColor; color:var(--amber) }
+.regie { max-width:860px; margin:1.5rem auto; overflow-wrap:anywhere; scroll-margin-top:1rem; accent-color:var(--amber) }
+.regie fieldset { border:0; margin:0; padding:0; min-width:0 }
+.regie fieldset,.regie form,.regie.film-edit,.regie .reel,.regie .act section { display:grid; gap:1rem; grid-template-columns:minmax(0,1fr) }
+.regie button,.regie input:not([type=checkbox]),.regie select,.regie textarea {
+  border-radius:9px; background:var(--raised); border:1px solid var(--line); padding:.68rem .85rem;
+  font-size:.94rem; min-height:46px; max-width:100%;
+}
+.regie input:not([type=checkbox]),.regie select,.regie textarea { width:100%; display:block; margin-top:.4rem; font-size:1rem }
+.regie input[type=checkbox] { width:1.1rem; height:1.1rem; vertical-align:middle }
+.regie button { justify-self:start; font-weight:700 }
+.regie button.primary { color:#211609; background:var(--amber) }
+.regie button.quiet { background:none; border:0; color:var(--muted); padding-inline:0 }
+.regie button:hover:enabled,.regie summary:hover { color:var(--amber); border-color:var(--amber) }
+.regie button.primary:hover:enabled { color:black; background:#ffc571 }
+.regie small { display:block; margin-top:.25rem; font-weight:500 }
+.regie .film-row { display:flex; align-items:center; flex-wrap:wrap; gap:.65rem }
+.regie .film-row > :is(h2,h3,select,progress) { flex:1 1 11rem; min-width:0 }
+.regie progress { height:9px }
+.regie .film-grid { display:grid; gap:1rem; grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr)) }
+.regie .act,.regie article,.regie .reel,.regie dl { background:var(--surface); padding:clamp(.85rem,3vw,1.5rem); border-radius:var(--radius); border:1px solid var(--line) }
+.regie summary { padding:.65rem 0; cursor:pointer; min-height:46px }
+.regie summary b { font-size:1.18rem }
+.regie summary p,.regie details label,.regie details form { display:block; margin-top:.65rem }
+.regie details form button { margin-top:.75rem }
+.regie .act section { border-top:1px solid var(--line); padding-top:1rem; margin-top:1rem; gap:.6rem }
+.regie .act h3 { font-size:.95rem; color:var(--muted) }
+.regie .quest-line,.regie .next { width:100%; justify-content:space-between; text-align:left }
+.regie .next { color:var(--amber); background:#ffb3480d; border-color:#ffb34855 }
+.regie .critical { color:var(--amber) }
+.regie .done { color:#8ee2bb }
+.regie .optional,.regie .skipped { color:#b6baff }
+.regie dl { display:grid; gap:.8rem; margin:0 }
+.regie dl div { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,2fr); gap:.75rem }
+.regie dt { color:var(--muted) }
+.regie .drop { display:grid; justify-items:center; gap:.3rem; position:relative; border:1px dashed var(--border); border-radius:12px; padding:1rem; text-align:center; color:var(--amber) }
+.regie .drop input { position:absolute; inset:0; opacity:0; cursor:pointer; height:100% }
+.regie .drop:focus-within { outline:2px solid var(--amber) }
+.regie .original { display:block; padding:.6rem 0; color:var(--amber) }
+.regie .original svg { margin-right:.45rem }
+@media(max-width:540px) {
+  .regie dl div { grid-template-columns:1fr; gap:.15rem }
+  .regie .film-row > h2 { flex-basis:100% }
+  .regie .film-row > button { flex-grow:1 }
+  .regie .reel article { padding:.6rem }
+}

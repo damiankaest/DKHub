@@ -1,0 +1,26 @@
+{
+  "template_version": 2,
+  "description": "Tracken meiner schallplatten",
+  "audience": "Personen, die das beschriebene Ziel erreichen möchten. Zielgruppe konkretisieren.",
+  "design": "modern",
+  "pages": [
+    "Startseite mit Ziel und Einstieg",
+    "Arbeitsansicht für den wichtigsten Anwendungsfall"
+  ],
+  "features": [
+    "SChallplatten eintragen nach Artist oder albumtitel suchen gruppieren"
+  ],
+  "data_model": [
+    "Für den ersten Anwendungsfall Entitäten, Pflichtfelder und Beziehungen festlegen."
+  ],
+  "roadmap": [
+    "Funktion umsetzen und mit einem Nutzungsszenario testen: SChallplatten eintragen nach Artist oder albumtitel suchen gruppieren"
+  ],
+  "assumptions": [
+    "Ein Dienst liefert React-Frontend und FastAPI unter derselben Adresse aus.",
+    "Die Vorlage erzeugt ein Beispiel. Die Fachfunktionen folgen in der Roadmap."
+  ],
+  "name": "VinylSammlung",
+  "sqlite": false,
+  "postgres": true
+}
